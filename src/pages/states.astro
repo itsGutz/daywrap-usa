@@ -1,0 +1,16 @@
+---
+import Base from '../layouts/Base.astro';
+import { db } from '../lib/db';
+const d = db(Astro.locals.runtime.env);
+const [states, cities] = await Promise.all([d.states(), d.cities()]);
+---
+<Base title="News by state" description="News for all 50 U.S. states and major American cities." current="states">
+  <div class="wrap">
+    <div class="ph"><h1>News by state</h1><p>Every state has its own page. Pick one to see local coverage.</p></div>
+    <section class="sec">
+      <div class="states">{states.map((s) => <a href={`/state/${s.slug}`}>{s.name}<span>{s.abbr}</span></a>)}</div>
+      <h2 style="font-size:24px;margin:28px 0 12px">Major cities</h2>
+      <div class="chips">{cities.map((c) => <a href={`/city/${c.slug}`}>{c.name}</a>)}</div>
+    </section>
+  </div>
+</Base>

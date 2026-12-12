@@ -1,0 +1,41 @@
+---
+import Base from '../layouts/Base.astro';
+import Card from './Card.astro';
+import Item from './Item.astro';
+import SectionHead from './SectionHead.astro';
+import Ad from './Ad.astro';
+import Empty from './Empty.astro';
+import type { ArticleRow } from '../lib/db';
+import { db } from '../lib/db';
+
+interface Props { title: string; intro: string; items: ArticleRow[]; page: number; perPage: number; crumbs?: [string, string][]; current?: string; emptyText?: string }
+const { title, intro, items, page, perPage, crumbs = [], current, emptyText } = Astro.props;
+const trending = await db(Astro.locals.runtime.env).trending(5);
+const base = Astro.url.pathname;
+const crumbLd = { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [['Home', '/'], ...crumbs, [title, base]].map(([n, u], i) => ({ '@type': 'ListItem', position: i + 1, name: n, item: new URL(u, Astro.site ?? Astro.url).toString() })) };
+---
+<Base title={page > 1 ? `${title} — page ${page}` : title} description={intro} current={current} jsonLd={[crumbLd]} noindex={page > 1 && items.length === 0}>
+  <div class="wrap">
+    <div class="ph">
+      <nav class="crumb" aria-label="Breadcrumb"><a href="/">Home</a>{crumbs.map(([n, u]) => <> › <a href={u}>{n}</a></>)} › {title}</nav>
+      <h1>{title}</h1>
+      <p>{intro}</p>
+    </div>
+    <slot name="chips" />
+    <section class="sec" style="padding-top:14px">
+      <div class="g3">
+        <div>
+          {items.length ? <div class="cards">{items.map((a) => <Card a={a} />)}</div> : <Empty text={emptyText} />}
+          <div class="pager">
+            {page > 1 && <a class="btn alt" href={page === 2 ? base : `${base}?page=${page - 1}`}>Newer</a>}
+            {items.length === perPage && <a class="btn alt" href={`${base}?page=${page + 1}`}>Older</a>}
+          </div>
+        </div>
+        <aside class="side">
+          <Ad slot="list-sidebar" minHeight={250} />
+          {trending.length > 0 && <div><SectionHead title="Trending" /><ul class="list">{trending.map((a) => <Item a={a} />)}</ul></div>}
+        </aside>
+      </div>
+    </section>
+  </div>
+</Base>

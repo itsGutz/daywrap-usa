@@ -1,0 +1,8 @@
+---
+import Listing from '../components/Listing.astro';
+import { db } from '../lib/db';
+import { PER_PAGE, pageOf, offsetOf } from '../lib/paging';
+const page = pageOf(Astro.url);
+const items = await db(Astro.locals.runtime.env).latest(PER_PAGE, offsetOf(page));
+---
+<Listing title="Latest news" intro="Every verified story, newest first. Times are Eastern." items={items} page={page} perPage={PER_PAGE} />

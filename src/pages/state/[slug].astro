@@ -1,0 +1,14 @@
+---
+import Listing from '../../components/Listing.astro';
+import { db } from '../../lib/db';
+import { PER_PAGE, pageOf, offsetOf } from '../../lib/paging';
+const d = db(Astro.locals.runtime.env);
+const s = await d.state(Astro.params.slug!);
+if (!s) return Astro.rewrite('/404');
+const page = pageOf(Astro.url);
+const [items, cities] = await Promise.all([d.byState(s.slug, PER_PAGE, offsetOf(page)), d.cities()]);
+const local = cities.filter((c) => c.state_slug === s.slug);
+---
+<Listing title={`${s.name} news`} intro={`Local and statewide news for ${s.name}: government, weather, schools, business and sports.`} items={items} page={page} perPage={PER_PAGE} current="states" crumbs={[['States', '/states']]}>
+  {local.length > 0 && <div class="chips" slot="chips">{local.map((c) => <a href={`/city/${c.slug}`}>{c.name}</a>)}</div>}
+</Listing>

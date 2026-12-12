@@ -1,0 +1,7 @@
+---
+import type { ArticleRow } from '../lib/db';
+import { ago, parseDb } from '../lib/time';
+interface Props { a: ArticleRow }
+const { a } = Astro.props;
+---
+<li><span class="tag">{a.category_name}</span><h4><a href={`/news/${a.slug}`}>{a.headline}</a></h4><span class="meta">{ago(parseDb(a.published_at))}</span></li>

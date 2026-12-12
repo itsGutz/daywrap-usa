@@ -1,0 +1,38 @@
+---
+// First-run setup: creates the owner account. Works only while no users exist,
+// and only with the SETUP_TOKEN secret set in Cloudflare.
+import Admin from '../../layouts/Admin.astro';
+import { createSession, hashPassword, newTotpSecret, passwordProblem, safeEqual } from '../../lib/auth';
+const env = Astro.locals.runtime.env;
+const count = (await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first<{ n: number }>())?.n ?? 0;
+if (count > 0) return Astro.redirect('/admin/login');
+let error = '';
+if (Astro.request.method === 'POST') {
+  const f = await Astro.request.formData();
+  const token = String(f.get('token') ?? ''), name = String(f.get('name') ?? '').trim().slice(0, 80), email = String(f.get('email') ?? '').trim().toLowerCase(), pw = String(f.get('password') ?? '');
+  if (!env.SETUP_TOKEN || env.SETUP_TOKEN.length < 16) error = 'Setup is locked: the SETUP_TOKEN secret is missing or shorter than 16 characters.';
+  else if (!safeEqual(token, env.SETUP_TOKEN)) error = 'Setup code is incorrect.';
+  else if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) error = 'Enter your name and a valid email.';
+  else if (passwordProblem(pw)) error = passwordProblem(pw)!;
+  else {
+    const r = await env.DB.prepare(`INSERT INTO users (email,name,role,password_hash,totp_secret) VALUES (?,?, 'owner', ?, ?) RETURNING id`).bind(email, name, await hashPassword(pw), newTotpSecret()).first<{ id: number }>();
+    await env.DB.prepare(`INSERT INTO audit_log (actor,action,target) VALUES (?, 'owner_created', ?)`).bind(`user:${r!.id}`, email).run();
+    await createSession(env, Astro.cookies, r!.id, Astro.request);
+    return Astro.redirect('/admin/2fa');
+  }
+}
+---
+<Admin title="Set up">
+  <h1>Create the owner account</h1>
+  <div class="box">
+    <p>This page works once. Enter the setup code you saved in Cloudflare as <code>SETUP_TOKEN</code>.</p>
+    {error && <p class="err">{error}</p>}
+    <form method="post" class="frm">
+      <label>Setup code <input name="token" type="password" required autocomplete="off" /></label>
+      <label>Your name <input name="name" required maxlength="80" autocomplete="name" /></label>
+      <label>Email <input name="email" type="email" required autocomplete="email" /></label>
+      <label>Password (12+ characters) <input name="password" type="password" required minlength="12" autocomplete="new-password" /></label>
+      <button class="btn">Create account</button>
+    </form>
+  </div>
+</Admin>

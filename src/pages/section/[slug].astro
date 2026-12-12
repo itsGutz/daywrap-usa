@@ -1,0 +1,15 @@
+---
+import Listing from '../../components/Listing.astro';
+import { db } from '../../lib/db';
+import { PER_PAGE, pageOf, offsetOf } from '../../lib/paging';
+const d = db(Astro.locals.runtime.env);
+const c = await d.category(Astro.params.slug!);
+if (!c || !c.enabled) return Astro.rewrite('/404');
+if (c.merged_into) return Astro.redirect(`/section/${c.merged_into}`, 301);
+const page = pageOf(Astro.url);
+const [items, desk, sibs] = await Promise.all([d.byCategory(c.slug, PER_PAGE, offsetOf(page)), d.desk(c.desk_slug), d.categories()]);
+const siblings = sibs.filter((s) => s.desk_slug === c.desk_slug);
+---
+<Listing title={c.name} intro={c.description ?? `${c.name} coverage from the DayWrap USA newsroom, updated as stories are verified.`} items={items} page={page} perPage={PER_PAGE} current={`desk:${c.desk_slug}`} crumbs={desk ? [[desk.name, `/desk/${desk.slug}`]] : []}>
+  {siblings.length > 1 && <div class="chips" slot="chips">{siblings.map((s) => <a href={`/section/${s.slug}`} aria-current={s.slug === c.slug ? 'page' : undefined}>{s.name}</a>)}</div>}
+</Listing>

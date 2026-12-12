@@ -1,0 +1,48 @@
+---
+import '../styles/global.css';
+interface Props { title: string }
+const { title } = Astro.props;
+const u = Astro.locals.user;
+---
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>{title} | DayWrap USA Admin</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <script is:inline>try{const t=localStorage.getItem('dw_theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+  <style>
+    .abar{background:var(--navy);color:#fff}.abar .wrap{display:flex;gap:12px;align-items:center;justify-content:space-between;padding-block:12px;flex-wrap:wrap}
+    .abar b{font:900 20px "Libre Franklin",sans-serif}.abar b i{font-style:normal;color:#ff4d63}
+    .abar form{margin:0}.abar .ib{color:#fff}
+    .adm{padding-block:24px 48px}
+    .adm h1{font-size:clamp(28px,3.6vw,40px);margin-bottom:14px}
+    .box{border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-bottom:18px}
+    .box h2{font-size:20px;margin-bottom:10px}
+    .frm{display:grid;gap:12px;max-width:420px}
+    .frm label{display:grid;gap:4px;font-size:14px;font-weight:600}
+    .frm input,.box select,.box input[type=number],.box input[type=text],.box textarea{min-height:44px;border:1px solid var(--line);border-radius:6px;padding:0 12px;background:var(--bg);color:var(--ink)}
+    .err{background:#ffe1e5;color:#8a0c20;border-radius:6px;padding:10px 14px;font-size:14px}
+    .ok{background:#dcf3e5;color:#135c33;border-radius:6px;padding:10px 14px;font-size:14px}
+    .ctrl{display:flex;flex-wrap:wrap;gap:12px;align-items:center;background:var(--navy);color:#fff;border-radius:10px;padding:16px 18px;margin-bottom:18px}
+    .ctrl .stat{font-weight:700;margin-right:auto}
+    .ctrl form{margin:0}
+    .stop{background:#fff;color:var(--red)}
+    .agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+    .ag{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;min-height:52px}
+    .ag input{width:22px;height:22px}
+    .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+    .tbl{width:100%;border-collapse:collapse;font-size:14px}.tbl td,.tbl th{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+    .pill{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--soft)}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .mini{min-height:36px;padding:0 12px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;font-size:14px}
+  </style>
+</head>
+<body>
+  <header class="abar"><div class="wrap"><a href="/admin"><b>DayWrap <i>USA</i></b> · Newsroom admin</a>
+    {u && <div class="row"><span class="meta" style="color:#c9d4ea">{u.name} · {u.role}</span><a class="ib" href="/" target="_blank">View site</a><form method="post" action="/admin/logout"><input type="hidden" name="csrf" value={u.csrf} /><button class="ib">Sign out</button></form></div>}
+  </div></header>
+  <main class="wrap adm"><slot /></main>
+</body>
+</html>

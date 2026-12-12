@@ -1,0 +1,8 @@
+---
+// Advertisement slot. Renders nothing until an ad network is configured, so
+// readers never see empty boxes on the live site.
+interface Props { slot: string; minHeight?: number }
+const { slot, minHeight = 90 } = Astro.props;
+const enabled = false; // switched on from admin settings when monetization is set up (Session 3)
+---
+{enabled && <div class="ad" data-slot={slot} style={`min-height:${minHeight}px`}>Advertisement</div>}

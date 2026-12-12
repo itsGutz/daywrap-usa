@@ -1,0 +1,41 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import qrcode from 'qrcode-generator';
+import { otpauthUrl, postedForm, verifyTotp } from '../../lib/auth';
+const env = Astro.locals.runtime.env;
+const u = Astro.locals.user!;
+if (u.totp_enabled) return Astro.redirect('/admin');
+const row = await env.DB.prepare('SELECT totp_secret FROM users WHERE id=?').bind(u.id).first<{ totp_secret: string }>();
+const secret = row!.totp_secret;
+let error = '';
+const f = await postedForm(Astro.request, u);
+if (f) {
+  if (await verifyTotp(secret, String(f.get('code') ?? ''))) {
+    await env.DB.prepare('UPDATE users SET totp_enabled=1 WHERE id=?').bind(u.id).run();
+    await env.DB.prepare(`INSERT INTO audit_log (actor,action) VALUES (?, '2fa_enabled')`).bind(`user:${u.id}`).run();
+    return Astro.redirect('/admin');
+  }
+  error = 'That code did not match. Check your phone clock is set automatically and try the newest code.';
+}
+const qr = qrcode(0, 'M'); qr.addData(otpauthUrl(secret, u.email)); qr.make();
+const svg = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+---
+<Admin title="Two-factor setup">
+  <h1>Turn on two-factor sign-in</h1>
+  <div class="box grid2">
+    <div>
+      <p>1. Open an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy) and scan this code.</p>
+      <div style="background:#fff;padding:10px;border-radius:8px;max-width:240px" set:html={svg} />
+      <p class="meta">Can't scan? Enter this key manually: <code style="word-break:break-all">{secret}</code></p>
+    </div>
+    <div>
+      <p>2. Type the 6-digit code the app shows.</p>
+      {error && <p class="err">{error}</p>}
+      <form method="post" class="frm">
+        <input type="hidden" name="csrf" value={u.csrf} />
+        <label>Code <input name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" required autocomplete="one-time-code" /></label>
+        <button class="btn">Turn on</button>
+      </form>
+    </div>
+  </div>
+</Admin>

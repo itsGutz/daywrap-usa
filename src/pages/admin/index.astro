@@ -1,0 +1,151 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { db } from '../../lib/db';
+import { can, postedForm } from '../../lib/auth';
+import { fullDate, parseDb } from '../../lib/time';
+
+const env = Astro.locals.runtime.env;
+const u = Astro.locals.user!;
+const d = db(env);
+const AGENTS: [string, string][] = [
+  ['chief_editor', 'Chief Editor'], ['researcher', 'News Researcher'], ['fact_checker', 'Fact Checker'], ['writer', 'News Writer'],
+  ['image_manager', 'Image Manager'], ['seo', 'SEO Specialist'], ['publisher', 'Publisher'], ['trends', 'Trend & Keyword Researcher'],
+  ['social', 'Social Media Manager'], ['youtube', 'YouTube Manager'], ['newsletter', 'Newsletter Manager'], ['growth', 'Growth Manager'],
+  ['revenue', 'Revenue Manager'], ['security', 'Security & Maintenance'],
+];
+
+let flash = '';
+const f = await postedForm(Astro.request, u);
+if (Astro.request.method === 'POST' && !f) flash = 'Your session form expired. Please try again.';
+if (f) {
+  const action = String(f.get('action'));
+  const actor = `user:${u.id}`;
+  if (['master', 'stop', 'agents', 'settings'].includes(action) && !can(u, 'admin')) flash = 'Only admins can change automation settings.';
+  else if (action === 'master') {
+    const v = f.get('value') === 'on' ? 'on' : 'off';
+    await d.setSetting('automation_master', v); await d.audit(actor, `automation_${v}`);
+  } else if (action === 'stop') {
+    const agents = JSON.parse(await d.setting('agents', '{}'));
+    for (const k of Object.keys(agents)) agents[k] = false;
+    await d.setSetting('automation_master', 'off'); await d.setSetting('agents', JSON.stringify(agents));
+    await d.audit(actor, 'emergency_stop', undefined, 'All automation and agents switched off');
+  } else if (action === 'agents') {
+    const on = new Set(f.getAll('agent').map(String));
+    await d.setSetting('agents', JSON.stringify(Object.fromEntries(AGENTS.map(([k]) => [k, on.has(k)]))));
+    await d.audit(actor, 'agents_updated', undefined, [...on].join(',') || 'none');
+  } else if (action === 'settings') {
+    const pick = (k: string, ok: string[]) => { const v = String(f.get(k)); return ok.includes(v) ? v : null; };
+    const num = (k: string, max: number) => { const n = Number(f.get(k)); return Number.isFinite(n) && n >= 0 && n <= max ? String(n) : null; };
+    const updates: [string, string | null][] = [
+      ['publish_mode', pick('publish_mode', ['manual', 'auto_low_risk'])],
+      ['scan_interval_min', pick('scan_interval_min', ['5', '15', '30', '60'])],
+      ['daily_article_cap', num('daily_article_cap', 500)],
+      ['ai_provider_primary', pick('ai_provider_primary', ['anthropic', 'openai', 'gemini', 'groq', 'openrouter'])],
+      ['ai_daily_budget_usd', num('ai_daily_budget_usd', 10000)],
+      ['ai_monthly_budget_usd', num('ai_monthly_budget_usd', 100000)],
+      ['ads_txt', String(f.get('ads_txt') ?? '').slice(0, 20000)],
+    ];
+    for (const [k, v] of updates) if (v !== null) await d.setSetting(k, v);
+    await d.audit(actor, 'settings_updated');
+  } else if (action === 'review' && can(u, 'editor')) {
+    const id = Number(f.get('id')), decision = String(f.get('decision'));
+    if (decision === 'approve') await env.DB.prepare(`UPDATE articles SET status='published', published_at=COALESCE(published_at,datetime('now')), updated_at=datetime('now') WHERE id=? AND status='review'`).bind(id).run();
+    if (decision === 'reject') await env.DB.prepare(`UPDATE articles SET status='rejected', updated_at=datetime('now') WHERE id=? AND status='review'`).bind(id).run();
+    await d.audit(actor, `article_${decision}`, `article:${id}`);
+  }
+  if (!flash) return Astro.redirect('/admin');
+}
+
+const s = await d.settings();
+let agents: Record<string, boolean> = {};
+try { agents = JSON.parse(s.agents || '{}'); } catch {}
+const master = s.automation_master === 'on';
+const [queue, audit, jobs, counts] = await Promise.all([
+  env.DB.prepare(`SELECT a.id,a.headline,a.risk_level,a.created_at,c.name AS cat FROM articles a JOIN categories c ON c.slug=a.category_slug WHERE a.status='review' ORDER BY a.created_at LIMIT 20`).all<{ id: number; headline: string; risk_level: string; created_at: string; cat: string }>(),
+  env.DB.prepare(`SELECT actor,action,target,detail,created_at FROM audit_log ORDER BY id DESC LIMIT 15`).all<{ actor: string; action: string; target: string | null; detail: string | null; created_at: string }>(),
+  env.DB.prepare(`SELECT kind,status,error,payload,created_at FROM jobs ORDER BY id DESC LIMIT 10`).all<{ kind: string; status: string; error: string | null; payload: string | null; created_at: string }>(),
+  env.DB.prepare(`SELECT status, COUNT(*) AS n FROM articles GROUP BY status`).all<{ status: string; n: number }>(),
+]);
+const count = (st: string) => counts.results.find((r) => r.status === st)?.n ?? 0;
+const secret = (k: string) => !!(env as unknown as Record<string, unknown>)[k];
+const integrations: [string, boolean][] = [
+  ['Claude API key', secret('ANTHROPIC_API_KEY')], ['OpenAI API key', secret('OPENAI_API_KEY')], ['Gemini API key', secret('GEMINI_API_KEY')],
+  ['YouTube Data API key', secret('YOUTUBE_API_KEY')], ['Email service', secret('EMAIL_API_KEY')],
+];
+const dt = (x: string) => fullDate(parseDb(x)!);
+const SEL: Record<string, [string, string][]> = {
+  publish_mode: [['manual', 'Manual approval for everything'], ['auto_low_risk', 'Auto-publish low-risk verified stories']],
+  scan_interval_min: ['5', '15', '30', '60'].map((v) => [v, `${v} minutes`]),
+  ai_provider_primary: [['anthropic', 'Claude (Anthropic)'], ['openai', 'OpenAI'], ['gemini', 'Google Gemini'], ['groq', 'Groq'], ['openrouter', 'OpenRouter']],
+};
+---
+<Admin title="Dashboard">
+  <h1>Newsroom control</h1>
+  {flash && <p class="err">{flash}</p>}
+
+  <div class="ctrl">
+    <span class="stat">{master ? `Automation on · ${Object.values(agents).filter(Boolean).length} of ${AGENTS.length} agents enabled` : 'Automation off'}</span>
+    <form method="post"><input type="hidden" name="csrf" value={u.csrf} /><input type="hidden" name="action" value="master" /><input type="hidden" name="value" value={master ? 'off' : 'on'} /><button class="btn alt" style="color:#fff;border-color:#ffffff60">{master ? 'Turn automation off' : 'Turn automation on'}</button></form>
+    <form method="post"><input type="hidden" name="csrf" value={u.csrf} /><input type="hidden" name="action" value="stop" /><button class="btn stop">Emergency stop</button></form>
+  </div>
+  <p class="note" style="margin-top:-8px">The agent pipeline is installed in Session 2. Until then, turning automation on only records scheduled check-ins; nothing is fetched or published.</p>
+
+  <div class="grid2">
+    <div class="box"><h2>Articles</h2>
+      <table class="tbl"><tbody>{[['Published', 'published'], ['Waiting for review', 'review'], ['In fact-check', 'fact_check'], ['Rejected', 'rejected']].map(([l, k]) => <tr><td>{l}</td><td><b>{count(k)}</b></td></tr>)}</tbody></table>
+    </div>
+    <div class="box"><h2>Integrations</h2>
+      <table class="tbl"><tbody>{integrations.map(([n, ok]) => <tr><td>{n}</td><td><span class="pill">{ok ? 'Connected' : 'Not set'}</span></td></tr>)}</tbody></table>
+    </div>
+  </div>
+
+  <form method="post" class="box">
+    <input type="hidden" name="csrf" value={u.csrf} /><input type="hidden" name="action" value="agents" />
+    <h2>AI agents</h2>
+    <div class="agrid">{AGENTS.map(([k, n], i) => <label class="ag"><span>{i + 1}. {n}</span><input type="checkbox" name="agent" value={k} checked={!!agents[k]} /></label>)}</div>
+    <p style="margin-top:12px"><button class="btn">Save agents</button></p>
+  </form>
+
+  <form method="post" class="box">
+    <input type="hidden" name="csrf" value={u.csrf} /><input type="hidden" name="action" value="settings" />
+    <h2>Publishing & budget</h2>
+    <div class="grid2">
+      <div class="frm">
+        <label>Publishing mode <select name="publish_mode">{SEL.publish_mode.map(([v, l]) => <option value={v} selected={v === s.publish_mode}>{l}</option>)}</select></label>
+        <label>Scan sources every <select name="scan_interval_min">{SEL.scan_interval_min.map(([v, l]) => <option value={v} selected={v === s.scan_interval_min}>{l}</option>)}</select></label>
+        <label>Most articles per day (ceiling, not a quota) <input type="number" name="daily_article_cap" min="0" max="500" value={s.daily_article_cap} /></label>
+      </div>
+      <div class="frm">
+        <label>Primary AI provider <select name="ai_provider_primary">{SEL.ai_provider_primary.map(([v, l]) => <option value={v} selected={v === s.ai_provider_primary}>{l}</option>)}</select></label>
+        <label>Daily AI spend limit (USD) <input type="number" name="ai_daily_budget_usd" min="0" step="0.5" value={s.ai_daily_budget_usd} /></label>
+        <label>Monthly AI spend limit (USD) <input type="number" name="ai_monthly_budget_usd" min="0" step="1" value={s.ai_monthly_budget_usd} /></label>
+      </div>
+    </div>
+    <label class="frm" style="max-width:none;margin-top:12px">ads.txt <textarea name="ads_txt" rows="3" style="padding:10px;min-height:80px">{s.ads_txt}</textarea></label>
+    <p style="margin-top:12px"><button class="btn">Save settings</button></p>
+  </form>
+
+  <div class="box"><h2>Review queue</h2>
+    {queue.results.length === 0 ? <p class="meta">Nothing waiting for review.</p> : (
+      <table class="tbl"><tbody>{queue.results.map((a) => (
+        <tr><td><b>{a.headline}</b><br /><span class="meta">{a.cat} · {dt(a.created_at)} · risk: {a.risk_level}</span></td>
+        <td><form method="post" class="row"><input type="hidden" name="csrf" value={u.csrf} /><input type="hidden" name="action" value="review" /><input type="hidden" name="id" value={a.id} />
+          <button class="mini" name="decision" value="approve">Publish</button><button class="mini" name="decision" value="reject">Reject</button></form></td></tr>
+      ))}</tbody></table>
+    )}
+  </div>
+
+  <div class="grid2">
+    <div class="box"><h2>Recent jobs</h2>
+      {jobs.results.length === 0 ? <p class="meta">No scheduled runs yet.</p> :
+        <table class="tbl"><tbody>{jobs.results.map((j) => <tr><td>{j.kind}<br /><span class="meta">{dt(j.created_at)}</span></td><td><span class="pill">{j.status}</span>{j.error && <div class="meta">{j.error}</div>}</td></tr>)}</tbody></table>}
+    </div>
+    <div class="box"><h2>Audit log</h2>
+      <table class="tbl"><tbody>{audit.results.map((r) => <tr><td>{r.action.replace(/_/g, ' ')}{r.detail && <div class="meta">{r.detail}</div>}</td><td class="meta">{r.actor}<br />{dt(r.created_at)}</td></tr>)}</tbody></table>
+    </div>
+  </div>
+
+  <div class="box"><h2>Analytics & revenue</h2>
+    <p class="meta">Traffic, Search Console, ad revenue, RPM and cost charts are added in Session 3. They will only show figures from connected sources: no demo numbers.</p>
+  </div>
+</Admin>

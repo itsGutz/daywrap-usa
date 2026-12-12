@@ -1,0 +1,10 @@
+---
+import Base from '../layouts/Base.astro';
+const env = Astro.locals.runtime.env;
+---
+<Base title="Video" description="DayWrap USA news videos: morning and evening wraps and explainers." current="desk:video">
+  <div class="wrap">
+    <div class="ph"><h1>Video</h1><p>Morning and evening news wraps and explainers from our YouTube channel.</p></div>
+    <section class="sec"><a class="btn" href={env.YOUTUBE_CHANNEL} target="_blank" rel="noopener">Watch on YouTube</a></section>
+  </div>
+</Base>

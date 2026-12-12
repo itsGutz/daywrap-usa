@@ -1,0 +1,89 @@
+---
+import Base from '../layouts/Base.astro';
+import Card from '../components/Card.astro';
+import Item from '../components/Item.astro';
+import SectionHead from '../components/SectionHead.astro';
+import Ad from '../components/Ad.astro';
+import Empty from '../components/Empty.astro';
+import Newsletter from '../components/Newsletter.astro';
+import HeroArt from '../components/HeroArt.astro';
+import Thumb from '../components/Thumb.astro';
+import { db } from '../lib/db';
+import { ago, parseDb } from '../lib/time';
+
+const env = Astro.locals.runtime.env;
+const d = db(env);
+const [featured, latest, trending, mostRead, picks, desks, states, cities] = await Promise.all([
+  d.featured(), d.latest(13), d.trending(5), d.mostRead(5), d.editorsPicks(4), d.desks(), d.states(), d.cities(),
+]);
+const rest = latest.filter((a) => a.id !== featured?.id).slice(0, 12);
+const deskBlocks = (await Promise.all(['politics', 'business', 'money', 'sports', 'tech', 'science'].map(async (s) => ({ desk: desks.find((k) => k.slug === s), items: await d.byDesk(s, 4) }))))
+  .filter((b) => b.desk && b.items.length);
+const wraps = await Promise.all(['daily-morning-news-wrap', 'daily-evening-news-wrap'].map((s) => d.byCategory(s, 1)));
+---
+<Base current="home">
+  <section class="hero">
+    <div class="wrap">
+      {featured ? (
+        <div>
+          <span class="tag">Featured · {featured.category_name}</span>
+          <h1><a href={`/news/${featured.slug}`}>{featured.headline}</a></h1>
+          <p>{featured.summary}</p>
+          <span class="meta">{ago(parseDb(featured.published_at))} · DayWrap USA Newsroom</span>
+          <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap"><a class="btn" href={`/news/${featured.slug}`}>Read the story</a></div>
+        </div>
+      ) : (
+        <div>
+          <span class="tag">DayWrap USA</span>
+          <h1>America's News. Your Daily Wrap.</h1>
+          <p>Verified U.S. and world news, with clear sources on every story. Our newsroom is getting ready; the first stories appear here as soon as they pass fact-checking.</p>
+          <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap"><a class="btn" href="#newsletter">Get the Daily Wrap</a><a class="btn alt" style="color:#fff;border-color:#ffffff60" href={env.YOUTUBE_CHANNEL} target="_blank" rel="noopener">Watch on YouTube</a></div>
+        </div>
+      )}
+      <div>{featured ? <span class="th" style="aspect-ratio:auto"><Thumb a={featured} w={600} h={380} eager /></span> : <HeroArt />}</div>
+    </div>
+  </section>
+  <div class="wrap" style="padding-top:18px"><Ad slot="home-banner" /></div>
+
+  <section class="sec wrap">
+    <div class="g3">
+      <div>
+        <SectionHead title="Latest news" href="/latest" link="See all" />
+        {rest.length ? <div class="cards">{rest.map((a) => <Card a={a} />)}</div> : <Empty title="The first stories are on the way" text="Every story is checked against independent sources before it is published, so nothing appears here just to fill space." />}
+        {rest.length >= 12 && <div class="pager"><a class="btn alt" href="/latest?page=2">More stories</a></div>}
+      </div>
+      <aside class="side">
+        {trending.length > 0 && <div><SectionHead title="Trending" /><ul class="list">{trending.map((a) => <Item a={a} />)}</ul></div>}
+        <Ad slot="home-sidebar" minHeight={250} />
+        {mostRead.length > 0 && <div><SectionHead title="Most read" /><ol class="list num">{mostRead.map((a) => <Item a={a} />)}</ol></div>}
+      </aside>
+    </div>
+  </section>
+
+  {wraps.some((w) => w.length) && (
+    <section class="sec wrap" id="daily-wrap">
+      <SectionHead title="Daily news wrap" href="/section/daily-morning-news-wrap" link="All wraps" />
+      <div class="cards">{wraps.flat().map((a) => <Card a={a} />)}</div>
+    </section>
+  )}
+
+  {picks.length > 0 && <section class="sec wrap"><SectionHead title="Editor's picks" /><div class="cards">{picks.map((a) => <Card a={a} />)}</div></section>}
+
+  {deskBlocks.map((b) => (
+    <section class="sec wrap"><SectionHead title={b.desk!.name} href={`/desk/${b.desk!.slug}`} link={`More ${b.desk!.name}`} /><div class="cards">{b.items.map((a) => <Card a={a} />)}</div></section>
+  ))}
+
+  <section class="sec wrap" id="videos">
+    <SectionHead title="Video" href="/videos" link="All videos" />
+    <p>Watch the morning and evening wraps and explainers on our YouTube channel. <a href={env.YOUTUBE_CHANNEL} target="_blank" rel="noopener" style="color:var(--link);font-weight:700">youtube.com/@daywrapusa</a></p>
+  </section>
+
+  <section class="sec wrap">
+    <SectionHead title="News by state" href="/states" link="All 50 states" />
+    <div class="states">{states.map((s) => <a href={`/state/${s.slug}`}>{s.name}<span>{s.abbr}</span></a>)}</div>
+    <h3 style="font-size:20px;margin:22px 0 10px">Major cities</h3>
+    <div class="chips">{cities.map((c) => <a href={`/city/${c.slug}`}>{c.name}</a>)}</div>
+  </section>
+
+  <section class="sec wrap"><Newsletter /></section>
+</Base>

@@ -1,0 +1,40 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { createSession, recordAttempt, tooManyAttempts, verifyPassword, verifyTotp } from '../../lib/auth';
+const env = Astro.locals.runtime.env;
+if (Astro.locals.user) return Astro.redirect('/admin');
+const count = (await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first<{ n: number }>())?.n ?? 0;
+if (count === 0) return Astro.redirect('/admin/setup');
+let error = '';
+if (Astro.request.method === 'POST') {
+  const ip = Astro.request.headers.get('cf-connecting-ip') ?? 'unknown';
+  const f = await Astro.request.formData();
+  const email = String(f.get('email') ?? '').trim().toLowerCase(), pw = String(f.get('password') ?? ''), code = String(f.get('code') ?? '');
+  if (await tooManyAttempts(env, ip)) error = 'Too many failed attempts. Wait 15 minutes and try again.';
+  else {
+    const u = await env.DB.prepare('SELECT id,password_hash,totp_secret,totp_enabled,disabled FROM users WHERE email=?').bind(email).first<{ id: number; password_hash: string; totp_secret: string; totp_enabled: number; disabled: number }>();
+    // Always run a hash so response time doesn't reveal whether the email exists.
+    const pwOk = await verifyPassword(pw, u?.password_hash ?? 'pbkdf2$100000$AAAAAAAAAAAAAAAAAAAAAA==$AAAA');
+    const ok = !!u && !u.disabled && pwOk && (!u.totp_enabled || (await verifyTotp(u.totp_secret, code)));
+    await recordAttempt(env, ip, email, ok);
+    if (ok) {
+      await createSession(env, Astro.cookies, u!.id, Astro.request);
+      await env.DB.prepare(`INSERT INTO audit_log (actor,action) VALUES (?, 'login')`).bind(`user:${u!.id}`).run();
+      return Astro.redirect('/admin');
+    }
+    error = 'Email, password or code is incorrect.';
+  }
+}
+---
+<Admin title="Sign in">
+  <h1>Sign in</h1>
+  <div class="box">
+    {error && <p class="err">{error}</p>}
+    <form method="post" class="frm">
+      <label>Email <input name="email" type="email" required autocomplete="username" /></label>
+      <label>Password <input name="password" type="password" required autocomplete="current-password" /></label>
+      <label>Authenticator code <input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="6 digits" /></label>
+      <button class="btn">Sign in</button>
+    </form>
+  </div>
+</Admin>

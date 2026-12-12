@@ -1,0 +1,17 @@
+---
+import Base from '../layouts/Base.astro';
+import { db } from '../lib/db';
+import { renderMarkdown } from '../lib/text';
+import { fullDate, parseDb } from '../lib/time';
+const p = await db(Astro.locals.runtime.env).page(Astro.params.page!);
+if (!p) return Astro.rewrite('/404');
+---
+<Base title={p.title} noindex={!!p.is_draft}>
+  <div class="wrap">
+    <div class="ph"><nav class="crumb"><a href="/">Home</a> › {p.title}</nav><h1>{p.title}</h1></div>
+    <div class="prose">
+      <Fragment set:html={renderMarkdown(p.body_md)} />
+      <p class="meta">Last updated {fullDate(parseDb(p.updated_at)!)}</p>
+    </div>
+  </div>
+</Base>

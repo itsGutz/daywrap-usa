@@ -1,0 +1,86 @@
+---
+import Base from '../../layouts/Base.astro';
+import Card from '../../components/Card.astro';
+import Item from '../../components/Item.astro';
+import SectionHead from '../../components/SectionHead.astro';
+import Ad from '../../components/Ad.astro';
+import Thumb from '../../components/Thumb.astro';
+import { db } from '../../lib/db';
+import { renderMarkdown } from '../../lib/text';
+import { fullDate, parseDb, ago } from '../../lib/time';
+
+const env = Astro.locals.runtime.env;
+const d = db(env);
+const a = await d.article(Astro.params.slug!);
+if (!a) return Astro.rewrite('/404');
+Astro.locals.runtime.ctx.waitUntil(d.countView(a.id));
+const [sources, corrections, related, mostRead, desk] = await Promise.all([d.articleSources(a.id), d.corrections(a.id), d.related(a, 3), d.mostRead(5), d.desk(a.desk_slug!)]);
+let takeaways: string[] = [];
+try { takeaways = a.key_takeaways ? JSON.parse(a.key_takeaways) : []; } catch {}
+const pub = parseDb(a.published_at)!, upd = parseDb(a.updated_at)!;
+const url = new URL(`/news/${a.slug}`, Astro.site ?? Astro.url).toString();
+const origin = (Astro.site ?? Astro.url).origin;
+const img = a.image_key ? `${origin}/media/${a.image_key}` : undefined;
+const ld = [
+  { '@context': 'https://schema.org', '@type': 'NewsArticle', headline: a.headline.slice(0, 110), description: a.summary, datePublished: pub.toISOString(), dateModified: upd.toISOString(),
+    mainEntityOfPage: url, articleSection: a.category_name, ...(img && { image: [img] }),
+    author: { '@type': 'Organization', name: a.author_label, url: `${origin}/authors-and-editorial-team` },
+    publisher: { '@type': 'NewsMediaOrganization', name: env.SITE_NAME, logo: { '@type': 'ImageObject', url: `${origin}/favicon.svg` } } },
+  { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [['Home', '/'], [desk?.name ?? '', `/desk/${a.desk_slug}`], [a.category_name!, `/section/${a.category_slug}`]].map(([n, u], i) => ({ '@type': 'ListItem', position: i + 1, name: n, item: new URL(u, origin).toString() })) },
+];
+const enc = encodeURIComponent;
+---
+<Base title={a.meta_title ?? a.headline} description={a.meta_description ?? a.summary} canonical={url} image={img} type="article" jsonLd={ld}>
+  <Fragment slot="head">
+    <meta property="article:published_time" content={pub.toISOString()} />
+    <meta property="article:modified_time" content={upd.toISOString()} />
+    <meta property="article:section" content={a.category_name} />
+  </Fragment>
+  <div class="wrap">
+    <article class="art">
+      <div>
+        <nav class="crumb" aria-label="Breadcrumb"><a href="/">Home</a> › <a href={`/desk/${a.desk_slug}`}>{desk?.name}</a> › <a href={`/section/${a.category_slug}`}>{a.category_name}</a></nav>
+        {a.is_sponsored ? <span class="tag">Sponsored content</span> : null}
+        <h1>{a.headline}</h1>
+        <p class="dek">{a.summary}</p>
+        <div class="meta">By {a.author_label} · Published <time datetime={pub.toISOString()}>{fullDate(pub)}</time>{upd.getTime() - pub.getTime() > 120000 && <> · Updated <time datetime={upd.toISOString()}>{ago(upd)}</time></>}</div>
+        <div class="share">
+          <a href={`https://www.facebook.com/sharer/sharer.php?u=${enc(url)}`} target="_blank" rel="noopener">Facebook</a>
+          <a href={`https://twitter.com/intent/tweet?url=${enc(url)}&text=${enc(a.headline)}`} target="_blank" rel="noopener">X</a>
+          <a href={`https://www.linkedin.com/sharing/share-offsite/?url=${enc(url)}`} target="_blank" rel="noopener">LinkedIn</a>
+          <a href={`https://www.reddit.com/submit?url=${enc(url)}&title=${enc(a.headline)}`} target="_blank" rel="noopener">Reddit</a>
+          <button type="button" id="cp" data-url={url}>Copy link</button>
+        </div>
+        <figure style="margin:0">
+          <span class="th" style="border-radius:8px"><Thumb a={a} w={640} h={360} eager /></span>
+          <figcaption class="meta">{a.image_key ? [a.image_is_ai ? 'AI-generated illustration — not a photograph of a real event.' : '', a.image_credit].filter(Boolean).join(' ') : 'Editorial illustration.'}</figcaption>
+        </figure>
+        <div class="body">
+          {takeaways.length > 0 && <div class="kt"><h2>Key takeaways</h2><ul>{takeaways.map((t) => <li>{t}</li>)}</ul></div>}
+          <Fragment set:html={renderMarkdown(a.body_md)} />
+          {sources.length > 0 && (<>
+            <h2>Sources</h2>
+            <ol class="srcs">{sources.map((s) => <li><a href={s.url} rel="noopener nofollow" target="_blank">{s.title}</a>{s.publisher && <> — {s.publisher}</>}{s.published_at && <span class="meta"> · published {fullDate(parseDb(s.published_at)!)}</span>}</li>)}</ol>
+          </>)}
+          {corrections.length > 0 && (<>
+            <h2>Corrections</h2>
+            <ul>{corrections.map((c) => <li><span class="meta">{fullDate(parseDb(c.created_at)!)}:</span> {c.note}</li>)}</ul>
+          </>)}
+          {a.ai_assisted ? <div class="disc"><b>AI-assisted content.</b> DayWrap USA uses AI tools to help research and draft stories. Facts are checked against the sources listed above before publication, and sensitive stories are reviewed by a person. Read our <a href="/ai-content-disclosure">AI Content Disclosure</a> and <a href="/corrections-policy">Corrections Policy</a>.</div> : null}
+        </div>
+        <Ad slot="in-article" minHeight={120} />
+        {related.length > 0 && <section style="margin-top:28px"><SectionHead title="Related articles" /><div class="cards">{related.map((r) => <Card a={r} />)}</div></section>}
+      </div>
+      <aside class="side">
+        <Ad slot="article-sidebar" minHeight={300} />
+        {mostRead.length > 0 && <div><SectionHead title="Most read" /><ol class="list num">{mostRead.map((r) => <Item a={r} />)}</ol></div>}
+      </aside>
+    </article>
+  </div>
+</Base>
+<script>
+  const b = document.getElementById('cp') as HTMLButtonElement | null;
+  b?.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(b.dataset.url!); b.textContent = 'Link copied'; } catch { b.textContent = 'Copy failed'; }
+  });
+</script>

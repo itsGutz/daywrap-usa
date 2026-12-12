@@ -1,0 +1,14 @@
+---
+import Listing from '../../components/Listing.astro';
+import { db } from '../../lib/db';
+import { PER_PAGE, pageOf, offsetOf } from '../../lib/paging';
+const d = db(Astro.locals.runtime.env);
+const desk = await d.desk(Astro.params.slug!);
+if (!desk) return Astro.rewrite('/404');
+const page = pageOf(Astro.url);
+const [items, cats] = await Promise.all([d.byDesk(desk.slug, PER_PAGE, offsetOf(page)), d.categories()]);
+const sections = cats.filter((c) => c.desk_slug === desk.slug);
+---
+<Listing title={desk.name} intro={`All ${desk.name} coverage in one place.`} items={items} page={page} perPage={PER_PAGE} current={`desk:${desk.slug}`}>
+  {sections.length > 1 && <div class="chips" slot="chips">{sections.map((s) => <a href={`/section/${s.slug}`}>{s.name}</a>)}</div>}
+</Listing>

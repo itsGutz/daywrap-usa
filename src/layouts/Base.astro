@@ -1,0 +1,135 @@
+---
+import '../styles/global.css';
+import { db } from '../lib/db';
+import { todayLine } from '../lib/time';
+
+interface Props {
+  title?: string;
+  description?: string;
+  canonical?: string;
+  image?: string;
+  type?: 'website' | 'article';
+  jsonLd?: object[];
+  noindex?: boolean;
+  current?: string;
+}
+const env = Astro.locals.runtime.env;
+const d = db(env);
+const site = env.SITE_NAME || 'DayWrap USA';
+const { title, description = "America's News. Your Daily Wrap. Verified U.S. and world news, updated around the clock.", type = 'website', jsonLd = [], noindex = false, current } = Astro.props;
+const fullTitle = title ? `${title} | ${site}` : `${site} — America's News. Your Daily Wrap.`;
+const canonical = Astro.props.canonical ?? new URL(Astro.url.pathname, Astro.site ?? Astro.url).toString();
+const origin = (Astro.site ?? Astro.url).origin;
+const image = Astro.props.image ?? `${origin}/og-default.svg`;
+const [desks, breaking, pages] = await Promise.all([d.desks(), d.breaking(), d.pages()]);
+const page = (s: string) => pages.find((p) => p.slug === s);
+const org = {
+  '@context': 'https://schema.org', '@type': 'NewsMediaOrganization', name: site, url: origin,
+  logo: { '@type': 'ImageObject', url: `${origin}/favicon.svg` }, sameAs: [env.YOUTUBE_CHANNEL],
+  ...(page('editorial-policy') && { publishingPrinciples: `${origin}/editorial-policy` }),
+  ...(page('corrections-policy') && { correctionsPolicy: `${origin}/corrections-policy` }),
+};
+const footCols: [string, string[]][] = [
+  ['Company', ['about-us', 'contact-us', 'authors-and-editorial-team', 'advertising-policy', 'accessibility-statement']],
+  ['Standards', ['editorial-policy', 'fact-checking-policy', 'corrections-policy', 'ai-content-disclosure', 'affiliate-disclosure']],
+  ['Legal', ['privacy-policy', 'terms-and-conditions', 'cookie-policy', 'copyright-policy', 'disclaimer']],
+];
+const live = ['Stocks', 'Crypto', 'Scores', 'Weather', 'Alerts'];
+---
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>{fullTitle}</title>
+  <meta name="description" content={description} />
+  <link rel="canonical" href={canonical} />
+  {noindex ? <meta name="robots" content="noindex" /> : <meta name="robots" content="max-image-preview:large" />}
+  <meta property="og:site_name" content={site} />
+  <meta property="og:type" content={type} />
+  <meta property="og:title" content={title ?? site} />
+  <meta property="og:description" content={description} />
+  <meta property="og:url" content={canonical} />
+  <meta property="og:image" content={image} />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="theme-color" content="#0b2149" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="alternate" type="application/rss+xml" title={`${site} — Latest`} href="/rss.xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;700;800;900&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet" />
+  <script is:inline>
+    try { const t = localStorage.getItem('dw_theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <script is:inline type="application/ld+json" set:html={JSON.stringify([org, ...jsonLd]).replace(/</g, '\\u003c')} />
+  <slot name="head" />
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap">
+      <a class="logo" href="/" aria-label={`${site} home`}>
+        <img src="/favicon.svg" width="44" height="44" alt="" />
+        <span><b>DayWrap <i>USA</i></b><small>America's News. Your Daily Wrap.</small></span>
+      </a>
+      <div class="topr">
+        <span class="meta">{todayLine()} · ET</span>
+        <a class="ib" href="/search">Search</a>
+        <button class="ib" id="themeBtn" type="button">Dark mode</button>
+      </div>
+    </div>
+  </header>
+  <nav class="nav" aria-label="Main sections">
+    <div class="wrap">
+      <a href="/" aria-current={current === 'home' ? 'page' : undefined}>Home</a>
+      {desks.map((k) => <a href={`/desk/${k.slug}`} aria-current={current === `desk:${k.slug}` ? 'page' : undefined}>{k.name}</a>)}
+      <a href="/states" aria-current={current === 'states' ? 'page' : undefined}>States</a>
+      <a href="/sections" aria-current={current === 'sections' ? 'page' : undefined}>All sections</a>
+    </div>
+  </nav>
+  {breaking.length > 0 && (
+    <div class="tick" role="region" aria-label="Breaking news">
+      <div class="wrap"><strong>Breaking</strong><div class="tw"><div class="tr">{breaking.map((a) => <a href={`/news/${a.slug}`}>{a.headline}</a>)}</div></div></div>
+    </div>
+  )}
+  <div class="live" aria-label="Live data status">
+    <div class="wrap">{live.map((n) => <div title={`${n}: no authorized data provider connected`}><span class="dot"></span><b>{n}</b> Not connected</div>)}</div>
+  </div>
+
+  <main id="main"><slot /></main>
+
+  <footer>
+    <div class="wrap">
+      <div class="fg">
+        <div>
+          <h4>{site}</h4>
+          <p style="font-size:14px;margin:0 0 10px">America's News. Your Daily Wrap.</p>
+          <ul>
+            <li><a href={env.YOUTUBE_CHANNEL} target="_blank" rel="noopener">Watch on YouTube</a></li>
+            <li><a href="/#newsletter">Newsletter</a></li>
+            <li><a href="/rss.xml">RSS feed</a></li>
+          </ul>
+        </div>
+        <div><h4>Sections</h4><ul>{desks.slice(0, 8).map((k) => <li><a href={`/desk/${k.slug}`}>{k.name}</a></li>)}</ul></div>
+        {footCols.map(([h, ks]) => (
+          <div><h4>{h}</h4><ul>{ks.map((k) => page(k)).filter(Boolean).map((p) => <li><a href={`/${p!.slug}`}>{p!.title}</a></li>)}</ul></div>
+        ))}
+      </div>
+      <div class="fb"><span>© {new Date().getFullYear()} {site}</span><a href={env.YOUTUBE_CHANNEL} target="_blank" rel="noopener">YouTube: @daywrapusa</a></div>
+    </div>
+  </footer>
+  <script>
+    const btn = document.getElementById('themeBtn')!;
+    const root = document.documentElement;
+    const isDark = () => (root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
+    const label = () => (btn.textContent = isDark() ? 'Light mode' : 'Dark mode');
+    label();
+    btn.addEventListener('click', () => {
+      const t = isDark() ? 'light' : 'dark';
+      root.dataset.theme = t;
+      try { localStorage.setItem('dw_theme', t); } catch {}
+      label();
+    });
+  </script>
+</body>
+</html>

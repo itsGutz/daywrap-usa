@@ -1,0 +1,21 @@
+---
+// Article image from R2, or a generated, clearly non-photographic illustration.
+import type { ArticleRow } from '../lib/db';
+interface Props { a: Pick<ArticleRow, 'id' | 'image_key' | 'image_alt' | 'category_name'>; w?: number; h?: number; eager?: boolean }
+const { a, w = 320, h = 180, eager = false } = Astro.props;
+const PAL = [['#0b2149', '#c8102e'], ['#13306a', '#ffffff'], ['#c8102e', '#0b2149'], ['#1f3b78', '#ff8a99'], ['#0d2a5c', '#8fb2ff']];
+const [p, q] = PAL[a.id % 5];
+const r = (n: number) => ((a.id * 37 + n * 53) % 100) / 100;
+const bars = Array.from({ length: 9 }, (_, i) => ({ x: i * 36, bh: 30 + r(i) * 90, o: 0.12 + r(i + 3) * 0.25 }));
+---
+{a.image_key ? (
+  <img src={`/media/${a.image_key}`} alt={a.image_alt ?? ''} width={w} height={h} loading={eager ? 'eager' : 'lazy'} decoding="async" />
+) : (
+  <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid slice" role="img" aria-label={`Illustration: ${a.category_name ?? 'news'}`}>
+    <rect width={w} height={h} fill={p} />
+    <circle cx={60 + r(1) * 200} cy={50 + r(2) * 40} r={30 + r(4) * 30} fill={q} opacity=".18" />
+    {bars.map((b) => <rect x={b.x} y={h - b.bh} width="30" height={b.bh} fill={q} opacity={b.o} />)}
+    <path d={`M0 ${h - 24} C ${w / 3} ${h - 60} ${(w * 2) / 3} ${h - 6} ${w} ${h - 40} V ${h} H 0Z`} fill={q} opacity=".3" />
+    <text x="16" y="30" fill="#fff" font-family="Libre Franklin, sans-serif" font-weight="800" font-size="15">{a.category_name}</text>
+  </svg>
+)}

@@ -1,0 +1,5 @@
+---
+interface Props { title?: string; text?: string }
+const { title = 'No stories here yet', text = 'Stories appear here as soon as the newsroom publishes verified reporting for this page.' } = Astro.props;
+---
+<div class="empty"><b>{title}</b><span>{text}</span></div>

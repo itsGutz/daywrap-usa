@@ -1,0 +1,12 @@
+---
+import Listing from '../../components/Listing.astro';
+import { db } from '../../lib/db';
+import { PER_PAGE, pageOf, offsetOf } from '../../lib/paging';
+const d = db(Astro.locals.runtime.env);
+const c = await d.city(Astro.params.slug!);
+if (!c) return Astro.rewrite('/404');
+const page = pageOf(Astro.url);
+// City stories are tagged by state for now; city-level tagging arrives with the newsroom pipeline.
+const items = c.state_slug ? await d.byState(c.state_slug, PER_PAGE, offsetOf(page)) : [];
+---
+<Listing title={`${c.name} news`} intro={`News for ${c.name}${c.state_name ? `, ${c.state_name}` : ''}.`} items={items} page={page} perPage={PER_PAGE} current="states" crumbs={c.state_slug ? [['States', '/states'], [c.state_name!, `/state/${c.state_slug}`]] : [['States', '/states']]} />

@@ -1,0 +1,29 @@
+{
+  // DayWrap USA — Cloudflare Worker config.
+  // The database, KV namespace and R2 bucket have no ids on purpose: the first
+  // `wrangler deploy` creates them in your Cloudflare account automatically.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "daywrap-usa",
+  "main": "./dist/_worker.js/index.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "./dist", "binding": "ASSETS" },
+  "observability": { "enabled": true },
+  "vars": {
+    "SITE_NAME": "DayWrap USA",
+    "SITE_TZ": "America/New_York",
+    "YOUTUBE_CHANNEL": "https://youtube.com/@daywrapusa"
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "daywrap-db", "migrations_dir": "migrations" }
+  ],
+  "kv_namespaces": [
+    { "binding": "SESSION" }
+  ],
+  "r2_buckets": [
+    { "binding": "MEDIA", "bucket_name": "daywrap-media" }
+  ],
+  // Newsroom heartbeat. The interval actually used is read from admin settings
+  // (5/15/30/60 min); the cron fires every 5 minutes and skips when not due.
+  "triggers": { "crons": ["*/5 * * * *"] }
+}

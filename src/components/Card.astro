@@ -1,0 +1,14 @@
+---
+import type { ArticleRow } from '../lib/db';
+import { ago, parseDb } from '../lib/time';
+import Thumb from './Thumb.astro';
+interface Props { a: ArticleRow }
+const { a } = Astro.props;
+---
+<a class="card" href={`/news/${a.slug}`}>
+  <span class="th"><Thumb a={a} /></span>
+  <span class="tag">{a.is_sponsored ? 'Sponsored' : a.category_name}</span>
+  <h3>{a.headline}</h3>
+  <p>{a.summary}</p>
+  <span class="meta">{ago(parseDb(a.published_at))}</span>
+</a>

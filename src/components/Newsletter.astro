@@ -1,0 +1,27 @@
+<div class="news" id="newsletter">
+  <div><h2>Get the Daily Wrap in your inbox</h2><p>Morning and evening briefings, plus a weekly summary. You confirm by email first, and every email has an unsubscribe link.</p></div>
+  <form method="post" action="/api/subscribe" id="nl">
+    <label for="nle" style="font-weight:600">Email address</label>
+    <input id="nle" name="email" type="email" required maxlength="200" placeholder="you@example.com" autocomplete="email" />
+    <label><input type="checkbox" name="lists" value="morning" checked /> Morning wrap</label>
+    <label><input type="checkbox" name="lists" value="evening" checked /> Evening wrap</label>
+    <label><input type="checkbox" name="lists" value="weekly" /> Weekly summary</label>
+    <input type="text" name="website" tabindex="-1" autocomplete="off" class="sr" aria-hidden="true" />
+    <button class="btn">Subscribe</button>
+    <span class="msg" id="nlmsg" role="status"></span>
+  </form>
+</div>
+<script>
+  const f = document.getElementById('nl') as HTMLFormElement | null;
+  f?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('nlmsg')!;
+    msg.textContent = 'Sending…';
+    try {
+      const r = await fetch('/api/subscribe', { method: 'POST', body: new FormData(f), headers: { accept: 'application/json' } });
+      const j = (await r.json()) as { message: string };
+      msg.textContent = j.message;
+      if (r.ok) f.reset();
+    } catch { msg.textContent = 'Something went wrong. Please try again.'; }
+  });
+</script>

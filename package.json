@@ -1,0 +1,33 @@
+{
+  "name": "daywrap-usa",
+  "version": "1.0.0",
+  "description": "DayWrap USA \u2014 America's News. Your Daily Wrap.",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro build && wrangler dev",
+    "check": "astro check",
+    "deploy": "astro build && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply daywrap-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply daywrap-db --remote"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@astrojs/cloudflare": "^12.6.13",
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^5.18.2",
+    "qrcode-generator": "^2.0.4",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.4",
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.173.1"
+  },
+  "private": true,
+  "type": "module",
+  "overrides": {
+    "@astrojs/language-server": "2.16.16"
+  }
+}

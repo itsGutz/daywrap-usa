@@ -1,0 +1,5 @@
+---
+interface Props { title: string; href?: string; link?: string; level?: 'h2' | 'h3' }
+const { title, href, link = 'More' } = Astro.props;
+---
+<div class="sh"><h2>{title}</h2>{href && <a href={href}>{link}</a>}</div>

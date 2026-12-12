@@ -1,0 +1,34 @@
+---
+import Base from '../layouts/Base.astro';
+import Card from '../components/Card.astro';
+import Empty from '../components/Empty.astro';
+import { db } from '../lib/db';
+const d = db(Astro.locals.runtime.env);
+const sp = Astro.url.searchParams;
+const q = (sp.get('q') ?? '').trim().slice(0, 100);
+const cat = (sp.get('c') ?? '').slice(0, 80);
+const since = [1, 24, 168, 720].includes(Number(sp.get('t'))) ? Number(sp.get('t')) : 0;
+const [desks, cats] = await Promise.all([d.desks(), d.categories()]);
+const searched = !!(q || cat || since);
+const results = searched ? await d.search(q, cat, since) : [];
+---
+<Base title={q ? `Search: ${q}` : 'Search'} noindex>
+  <div class="wrap">
+    <div class="ph"><h1>Search</h1></div>
+    <form class="fil" method="get" role="search">
+      <input name="q" type="search" placeholder="Search headlines and summaries" aria-label="Search terms" value={q} />
+      <select name="c" aria-label="Section">
+        <option value="">All sections</option>
+        {desks.map((k) => <optgroup label={k.name}>{cats.filter((c) => c.desk_slug === k.slug).map((c) => <option value={c.slug} selected={c.slug === cat}>{c.name}</option>)}</optgroup>)}
+      </select>
+      <select name="t" aria-label="Date">
+        {[[0, 'Any time'], [1, 'Past hour'], [24, 'Past 24 hours'], [168, 'Past week'], [720, 'Past month']].map(([v, l]) => <option value={v} selected={v === since}>{l}</option>)}
+      </select>
+      <button class="btn">Search</button>
+    </form>
+    <section class="sec">
+      {searched && <p class="meta">{results.length} result{results.length === 1 ? '' : 's'}{q && ` for “${q}”`}</p>}
+      {results.length ? <div class="cards">{results.map((a) => <Card a={a} />)}</div> : searched ? <Empty title="No matching stories" text="Try fewer words or a wider date range." /> : null}
+    </section>
+  </div>
+</Base>

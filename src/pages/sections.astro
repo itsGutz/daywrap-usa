@@ -1,0 +1,17 @@
+---
+import Base from '../layouts/Base.astro';
+import SectionHead from '../components/SectionHead.astro';
+import { db } from '../lib/db';
+const d = db(Astro.locals.runtime.env);
+const [desks, cats] = await Promise.all([d.desks(), d.categories()]);
+---
+<Base title="All sections" description="Every DayWrap USA news section." current="sections">
+  <div class="wrap">
+    <div class="ph"><h1>All sections</h1><p>{cats.length} sections across {desks.length} desks.</p></div>
+    {desks.map((k) => (
+      <section class="sec"><SectionHead title={k.name} href={`/desk/${k.slug}`} link="Desk page" />
+        <div class="chips">{cats.filter((c) => c.desk_slug === k.slug).map((c) => <a href={`/section/${c.slug}`}>{c.name}</a>)}</div>
+      </section>
+    ))}
+  </div>
+</Base>
