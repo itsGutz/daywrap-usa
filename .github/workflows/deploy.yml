@@ -33,14 +33,28 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      SETUP_TOKEN: ${{ secrets.SETUP_TOKEN }}
       WRANGLER_SEND_METRICS: 'false'
     steps:
       - name: Check Cloudflare secrets
         id: secrets
+        env:
+          RAW_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RAW_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RAW_SETUP: ${{ secrets.SETUP_TOKEN }}
         run: |
+          # Strip spaces and line breaks that sneak in when secrets are pasted.
+          trim() { printf '%s' "$1" | tr -d '[:space:]'; }
+          CLOUDFLARE_API_TOKEN=$(trim "$RAW_TOKEN"); CLOUDFLARE_ACCOUNT_ID=$(trim "$RAW_ACCOUNT"); SETUP_TOKEN=$(trim "$RAW_SETUP")
+          for v in "$CLOUDFLARE_API_TOKEN" "$CLOUDFLARE_ACCOUNT_ID" "$SETUP_TOKEN"; do [ -n "$v" ] && echo "::add-mask::$v"; done
+          {
+            echo "CLOUDFLARE_API_TOKEN=$CLOUDFLARE_API_TOKEN"
+            echo "CLOUDFLARE_ACCOUNT_ID=$CLOUDFLARE_ACCOUNT_ID"
+            echo "SETUP_TOKEN=$SETUP_TOKEN"
+          } >> "$GITHUB_ENV"
+          if ! printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | grep -Eq '^[0-9a-f]{32}$' && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::CLOUDFLARE_ACCOUNT_ID should be the 32-character Account ID from the Cloudflare dashboard."
+            exit 1
+          fi
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::notice::Cloudflare secrets not set yet; skipping deploy. See README → Going live."
             echo "ready=false" >> "$GITHUB_OUTPUT"
