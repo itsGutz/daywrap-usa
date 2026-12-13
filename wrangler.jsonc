@@ -18,7 +18,7 @@
     { "binding": "DB", "database_name": "daywrap-db", "migrations_dir": "migrations" }
   ],
   "kv_namespaces": [
-    { "binding": "SESSION" }
+    { "binding": "SESSION", "id": "b245de096205487ab00c287e0ead322e" }
   ],
   // Image storage (R2) is added in Session 2, when the Image Manager agent needs it.
   // "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "daywrap-media" }],
