@@ -11,7 +11,8 @@ if (Astro.request.method === 'POST') {
   const f = await Astro.request.formData();
   const token = String(f.get('token') ?? ''), name = String(f.get('name') ?? '').trim().slice(0, 80), email = String(f.get('email') ?? '').trim().toLowerCase(), pw = String(f.get('password') ?? '');
   if (!env.SETUP_TOKEN || env.SETUP_TOKEN.length < 16) error = 'Setup is locked: the SETUP_TOKEN secret is missing or shorter than 16 characters.';
-  else if (!safeEqual(token, env.SETUP_TOKEN)) error = 'Setup code is incorrect.';
+  // Spaces are ignored on both sides: pasted secrets often pick up stray spaces or line breaks.
+  else if (!safeEqual(token.replace(/\s/g, ''), env.SETUP_TOKEN.replace(/\s/g, ''))) error = 'Setup code is incorrect.';
   else if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) error = 'Enter your name and a valid email.';
   else if (passwordProblem(pw)) error = passwordProblem(pw)!;
   else {
