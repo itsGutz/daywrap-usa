@@ -1,0 +1,63 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { can, postedForm } from '../../lib/auth';
+import { fullDate, parseDb } from '../../lib/time';
+const env = Astro.locals.runtime.env;
+const u = Astro.locals.user!;
+let flash = '';
+const f = await postedForm(Astro.request, u);
+if (f) {
+  if (!can(u, 'admin')) flash = 'Only admins can change sources.';
+  else {
+    const a = String(f.get('action')), id = Number(f.get('id'));
+    if (a === 'toggle') await env.DB.prepare('UPDATE sources SET enabled=1-enabled WHERE id=?').bind(id).run();
+    if (a === 'delete') await env.DB.prepare('DELETE FROM sources WHERE id=? AND id NOT IN (SELECT source_id FROM discoveries WHERE source_id IS NOT NULL)').bind(id).run();
+    if (a === 'add') {
+      const name = String(f.get('name') ?? '').trim().slice(0, 120), url = String(f.get('url') ?? '').trim(), kind = String(f.get('kind'));
+      const license = String(f.get('license') ?? '').trim().slice(0, 300);
+      let ok = false; try { ok = /^https:\/\//.test(new URL(url).toString()); } catch {}
+      if (!name || !ok || !['rss', 'api', 'government', 'official', 'licensed'].includes(kind) || !license) flash = 'Name, an https:// URL, a type and the license terms are required.';
+      else await env.DB.prepare('INSERT INTO sources (name,kind,url,categories,license,commercial_use,attribution,trust_level,enabled) VALUES (?,?,?,?,?,?,?,?,0)')
+        .bind(name, kind, url, String(f.get('categories') ?? '').slice(0, 300) || null, license, f.get('commercial_use') ? 1 : 0, String(f.get('attribution') ?? '').slice(0, 200) || null, Math.min(5, Math.max(1, Number(f.get('trust')) || 3))).run();
+    }
+    if (!flash) { await env.DB.prepare(`INSERT INTO audit_log (actor,action,target) VALUES (?,?,?)`).bind(`user:${u.id}`, `source_${a}`, `source:${id || 'new'}`).run(); return Astro.redirect('/admin/sources'); }
+  }
+}
+const rows = (await env.DB.prepare(`SELECT s.*, (SELECT COUNT(*) FROM discoveries d WHERE d.source_id=s.id AND d.retrieved_at > datetime('now','-24 hours')) AS n24 FROM sources s ORDER BY enabled DESC, name`).all<{ id: number; name: string; kind: string; url: string; license: string; commercial_use: number; trust_level: number; enabled: number; last_checked_at: string | null; n24: number }>()).results;
+---
+<Admin title="Sources">
+  <h1>News sources</h1>
+  {flash && <p class="err">{flash}</p>}
+  <p class="meta">The newsroom only reads enabled sources of type <b>rss</b> or <b>api</b>. Other types are kept for reference and are never scraped. Before enabling a source, confirm its terms allow commercial use and note any attribution it requires.</p>
+  <div class="box" style="overflow-x:auto">
+    <table class="tbl">
+      <thead><tr><th>Source</th><th>Type</th><th>Trust</th><th>License</th><th>Last checked</th><th></th></tr></thead>
+      <tbody>{rows.map((r) => (
+        <tr>
+          <td><b>{r.name}</b><br /><span class="meta" style="word-break:break-all">{r.url}</span></td>
+          <td>{r.kind}</td><td>{r.trust_level}/5</td>
+          <td class="meta">{r.license}{r.commercial_use ? ' · commercial use OK' : ' · commercial use not confirmed'}</td>
+          <td class="meta">{r.last_checked_at ? fullDate(parseDb(r.last_checked_at)!) : 'never'}<br />{r.n24} items in 24 h</td>
+          <td><form method="post" class="row"><input type="hidden" name="csrf" value={u.csrf} /><input type="hidden" name="id" value={r.id} />
+            <button class="mini" name="action" value="toggle">{r.enabled ? 'Disable' : 'Enable'}</button>
+            {!r.enabled && <button class="mini" name="action" value="delete">Delete</button>}</form></td>
+        </tr>))}</tbody>
+    </table>
+  </div>
+  <form method="post" class="box">
+    <input type="hidden" name="csrf" value={u.csrf} /><input type="hidden" name="action" value="add" />
+    <h2>Add a source</h2>
+    <div class="grid2"><div class="frm">
+      <label>Name <input name="name" required maxlength="120" /></label>
+      <label>Feed or API URL (https) <input name="url" type="url" required /></label>
+      <label>Type <select name="kind"><option value="rss">RSS / Atom feed</option><option value="api">API</option><option value="government">Government page (reference only)</option><option value="licensed">Licensed provider</option></select></label>
+      <label>Trust level <select name="trust"><option value="5">5 — official primary source</option><option value="4">4 — established outlet</option><option value="3" selected>3 — generally reliable</option><option value="2">2 — use with care</option><option value="1">1 — low</option></select></label>
+    </div><div class="frm">
+      <label>License / terms of use <input name="license" required maxlength="300" placeholder="e.g. US government work, public domain" /></label>
+      <label>Attribution required <input name="attribution" maxlength="200" /></label>
+      <label>Section slugs (comma-separated) <input name="categories" maxlength="300" placeholder="economy, banking" /></label>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="commercial_use" style="width:22px;height:22px;min-height:0" /> Terms allow commercial use</label>
+    </div></div>
+    <p style="margin-top:12px"><button class="btn">Add source (starts disabled)</button></p>
+  </form>
+</Admin>

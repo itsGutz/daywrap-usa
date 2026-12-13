@@ -1,0 +1,99 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import { can, postedForm } from '../../../lib/auth';
+import { renderMarkdown } from '../../../lib/text';
+import { fullDate, parseDb } from '../../../lib/time';
+import type { ArticleRow } from '../../../lib/db';
+const env = Astro.locals.runtime.env;
+const u = Astro.locals.user!;
+const id = Number(Astro.params.id);
+const load = () => env.DB.prepare('SELECT * FROM articles WHERE id=?').bind(id).first<ArticleRow & { verification: string | null }>();
+let a = await load();
+if (!a) return Astro.redirect('/admin/articles');
+let flash = '';
+const f = await postedForm(Astro.request, u);
+if (f) {
+  if (!can(u, 'editor')) flash = 'Viewers cannot edit articles.';
+  else {
+    const action = String(f.get('action'));
+    const str = (k: string, max: number) => String(f.get(k) ?? '').trim().slice(0, max);
+    if (action === 'save' || action === 'publish') {
+      const takeaways = str('key_takeaways', 2000).split('\n').map((t) => t.trim()).filter(Boolean).slice(0, 6);
+      const cat = await env.DB.prepare('SELECT slug FROM categories WHERE slug=?').bind(str('category_slug', 90)).first();
+      const state = str('state_slug', 90) ? await env.DB.prepare('SELECT slug FROM states WHERE slug=?').bind(str('state_slug', 90)).first() : null;
+      if (!str('headline', 200) || !str('summary', 600) || !str('body_md', 20000) || !cat) flash = 'Headline, summary, body and a valid section are required.';
+      else await env.DB.prepare(`UPDATE articles SET headline=?,summary=?,body_md=?,key_takeaways=?,category_slug=?,state_slug=?,is_breaking=?,is_featured=?,is_editors_pick=?,is_sponsored=?,meta_title=?,meta_description=?,updated_at=datetime('now') WHERE id=?`)
+        .bind(str('headline', 200), str('summary', 600), str('body_md', 20000), JSON.stringify(takeaways), str('category_slug', 90), state ? str('state_slug', 90) : null,
+          f.get('is_breaking') ? 1 : 0, f.get('is_featured') ? 1 : 0, f.get('is_editors_pick') ? 1 : 0, f.get('is_sponsored') ? 1 : 0, str('meta_title', 70) || null, str('meta_description', 160) || null, id).run();
+    }
+    if (!flash) {
+      if (action === 'publish') await env.DB.prepare(`UPDATE articles SET status='published', published_at=COALESCE(published_at,datetime('now')), updated_at=datetime('now') WHERE id=?`).bind(id).run();
+      if (['reject', 'archive', 'review'].includes(action)) await env.DB.prepare(`UPDATE articles SET status=?, updated_at=datetime('now') WHERE id=?`).bind({ reject: 'rejected', archive: 'archived', review: 'review' }[action as 'reject'], id).run();
+      if (action === 'correction' && str('note', 1000)) {
+        await env.DB.batch([
+          env.DB.prepare('INSERT INTO corrections (article_id,note) VALUES (?,?)').bind(id, str('note', 1000)),
+          env.DB.prepare(`UPDATE articles SET updated_at=datetime('now') WHERE id=?`).bind(id),
+        ]);
+      }
+      await env.DB.prepare(`INSERT INTO audit_log (actor,action,target) VALUES (?,?,?)`).bind(`user:${u.id}`, `article_${action}`, `article:${id}`).run();
+      return Astro.redirect(`/admin/articles/${id}`);
+    }
+  }
+}
+a = (await load())!;
+const [cats, states, sources, corrections] = await Promise.all([
+  env.DB.prepare('SELECT slug,name FROM categories ORDER BY position').all<{ slug: string; name: string }>(),
+  env.DB.prepare('SELECT slug,name FROM states ORDER BY name').all<{ slug: string; name: string }>(),
+  env.DB.prepare('SELECT url,title,publisher,published_at FROM article_sources WHERE article_id=?').bind(id).all<{ url: string; title: string; publisher: string | null; published_at: string | null }>(),
+  env.DB.prepare('SELECT note,created_at FROM corrections WHERE article_id=? ORDER BY id').bind(id).all<{ note: string; created_at: string }>(),
+]);
+let takeaways: string[] = []; try { takeaways = JSON.parse(a.key_takeaways ?? '[]'); } catch {}
+let ver: Record<string, unknown> | null = null; try { ver = a.verification ? JSON.parse(a.verification) : null; } catch {}
+const check = ver?.check as { verdict?: string; unsupported?: string[]; issues?: string[]; confidence?: number } | null | undefined;
+const flags: [string, string][] = [['is_breaking', 'Breaking'], ['is_featured', 'Featured'], ['is_editors_pick', "Editor's pick"], ['is_sponsored', 'Sponsored (labeled)']];
+---
+<Admin title={a.headline}>
+  <p class="meta"><a href={`/admin/articles?status=${a.status}`} style="color:var(--link)">← Articles</a> · status <span class="pill">{a.status}</span> · risk <span class="pill">{a.risk_level}</span>{a.status === 'published' && <> · <a href={`/news/${a.slug}`} target="_blank" style="color:var(--link)">View live</a></>}</p>
+  {flash && <p class="err">{flash}</p>}
+  <div class="grid2" style="align-items:start">
+    <form method="post" class="box frm" style="max-width:none">
+      <input type="hidden" name="csrf" value={u.csrf} />
+      <label>Headline <input name="headline" value={a.headline} maxlength="200" required /></label>
+      <label>Summary <textarea name="summary" rows="3" maxlength="600" style="padding:10px">{a.summary}</textarea></label>
+      <label>Key takeaways (one per line) <textarea name="key_takeaways" rows="4" style="padding:10px">{takeaways.join('\n')}</textarea></label>
+      <label>Body (Markdown) <textarea name="body_md" rows="16" style="padding:10px;font-family:ui-monospace,monospace;font-size:14px">{a.body_md}</textarea></label>
+      <label>Section <select name="category_slug">{cats.results.map((c) => <option value={c.slug} selected={c.slug === a!.category_slug}>{c.name}</option>)}</select></label>
+      <label>State <select name="state_slug"><option value="">None</option>{states.results.map((s) => <option value={s.slug} selected={s.slug === a!.state_slug}>{s.name}</option>)}</select></label>
+      <label>SEO title <input name="meta_title" value={a.meta_title ?? ''} maxlength="70" /></label>
+      <label>SEO description <input name="meta_description" value={a.meta_description ?? ''} maxlength="160" /></label>
+      <div class="row">{flags.map(([k, l]) => <label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" name={k} checked={!!(a as unknown as Record<string, number>)[k]} style="width:20px;height:20px;min-height:0" /> {l}</label>)}</div>
+      <div class="row">
+        <button class="btn" name="action" value="save">Save</button>
+        {a.status !== 'published' && <button class="btn" name="action" value="publish" style="background:#1f7a46">Save and publish</button>}
+        {a.status !== 'rejected' && <button class="mini" name="action" value="reject">Reject</button>}
+        {a.status === 'published' && <button class="mini" name="action" value="archive">Unpublish (archive)</button>}
+        {['rejected', 'archived'].includes(a.status) && <button class="mini" name="action" value="review">Back to review</button>}
+      </div>
+    </form>
+    <div>
+      <div class="box"><h2>Verification</h2>
+        {ver ? (<>
+          {check ? <p>Fact check: <b>{check.verdict}</b>{typeof check.confidence === 'number' && <span class="meta"> (model confidence {Math.round(check.confidence * 100)}% — a signal, not proof)</span>}</p> : <p class="meta">Fact checker did not run.</p>}
+          {[...(check?.unsupported ?? []), ...(check?.issues ?? [])].length > 0 && <ul>{[...(check?.unsupported ?? []), ...(check?.issues ?? [])].map((x) => <li>{x}</li>)}</ul>}
+          {(ver.why as string) && <p class="err">Blocked at {String(ver.stage)}: {String(ver.why)}</p>}
+          {Array.isArray(ver.reasons) && (ver.reasons as string[]).length > 0 && <p class="meta">Risk reasons: {(ver.reasons as string[]).join(', ')}</p>}
+        </>) : <p class="meta">Written by hand or before verification existed.</p>}
+      </div>
+      <div class="box"><h2>Sources</h2>
+        {sources.results.length ? <ol>{sources.results.map((s) => <li><a href={s.url} target="_blank" rel="noopener nofollow" style="color:var(--link)">{s.title}</a><span class="meta"> — {s.publisher}</span></li>)}</ol> : <p class="meta">No sources recorded.</p>}
+      </div>
+      <form method="post" class="box frm" style="max-width:none"><h2>Corrections</h2>
+        {corrections.results.map((c) => <p class="meta">{fullDate(parseDb(c.created_at)!)} — {c.note}</p>)}
+        <input type="hidden" name="csrf" value={u.csrf} />
+        <label>Add a correction note (shown publicly on the article) <textarea name="note" rows="2" maxlength="1000" style="padding:10px"></textarea></label>
+        <button class="mini" name="action" value="correction">Add correction</button>
+      </form>
+      <div class="box"><h2>Preview</h2><div class="body" style="font-size:16px" set:html={renderMarkdown(a.body_md)} /></div>
+    </div>
+  </div>
+</Admin>

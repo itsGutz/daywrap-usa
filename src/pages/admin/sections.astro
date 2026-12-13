@@ -1,0 +1,73 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { can, postedForm } from '../../lib/auth';
+const env = Astro.locals.runtime.env;
+const u = Astro.locals.user!;
+let flash = '';
+const f = await postedForm(Astro.request, u);
+if (f) {
+  if (!can(u, 'admin')) flash = 'Only admins can change sections.';
+  else {
+    const slug = String(f.get('slug')), action = String(f.get('action'));
+    if (action === 'save') {
+      const name = String(f.get('name') ?? '').trim().slice(0, 80), limit = Math.min(500, Math.max(0, Number(f.get('daily_limit')) || 0));
+      if (!name) flash = 'Name is required.';
+      else await env.DB.prepare('UPDATE categories SET name=?, daily_limit=?, enabled=? WHERE slug=?').bind(name, limit, f.get('enabled') ? 1 : 0, slug).run();
+    }
+    if (action === 'merge') {
+      const into = String(f.get('into'));
+      if (into && into !== slug && (await env.DB.prepare('SELECT 1 FROM categories WHERE slug=? AND merged_into IS NULL').bind(into).first())) {
+        await env.DB.batch([
+          env.DB.prepare('UPDATE articles SET category_slug=? WHERE category_slug=?').bind(into, slug),
+          env.DB.prepare('UPDATE categories SET merged_into=?, enabled=0 WHERE slug=?').bind(into, slug),
+        ]);
+      } else flash = 'Choose a different, active section to merge into.';
+    }
+    if (action === 'add') {
+      const name = String(f.get('name') ?? '').trim().slice(0, 80), desk = String(f.get('desk'));
+      const s = name.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      if (!s || !(await env.DB.prepare('SELECT 1 FROM desks WHERE slug=?').bind(desk).first())) flash = 'Enter a name and pick a desk.';
+      else await env.DB.prepare(`INSERT OR IGNORE INTO categories (slug,name,desk_slug,position) VALUES (?,?,?,(SELECT COALESCE(MAX(position),0)+1 FROM categories))`).bind(s, name, desk).run();
+    }
+    if (!flash) { await env.DB.prepare(`INSERT INTO audit_log (actor,action,target) VALUES (?,?,?)`).bind(`user:${u.id}`, `section_${action}`, slug || null).run(); return Astro.redirect('/admin/sections'); }
+  }
+}
+const [desks, cats] = await Promise.all([
+  env.DB.prepare('SELECT slug,name FROM desks ORDER BY position').all<{ slug: string; name: string }>(),
+  env.DB.prepare('SELECT * FROM categories ORDER BY position').all<{ slug: string; name: string; desk_slug: string; enabled: number; daily_limit: number; merged_into: string | null }>(),
+]);
+const active = cats.results.filter((c) => !c.merged_into);
+---
+<Admin title="Sections">
+  <h1>Sections</h1>
+  {flash && <p class="err">{flash}</p>}
+  <p class="meta">Rename, switch off, set a daily publishing limit, or merge a section into another (its stories move and its address redirects). Web addresses never change when you rename.</p>
+  {desks.results.map((d) => (
+    <div class="box"><h2>{d.name}</h2>
+      <table class="tbl"><tbody>{cats.results.filter((c) => c.desk_slug === d.slug).map((c) => (
+        <tr><td>
+          {c.merged_into ? <span class="meta">{c.name} — merged into {c.merged_into}</span> : (
+            <div class="row">
+              <form method="post" class="row"><input type="hidden" name="csrf" value={u.csrf} /><input type="hidden" name="slug" value={c.slug} />
+                <input name="name" value={c.name} aria-label="Name" style="min-height:36px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--bg);color:var(--ink)" />
+                <label class="meta">Daily limit <input name="daily_limit" type="number" min="0" max="500" value={c.daily_limit} style="width:70px;min-height:36px" /></label>
+                <label class="meta"><input type="checkbox" name="enabled" checked={!!c.enabled} /> On</label>
+                <button class="mini" name="action" value="save">Save</button>
+              </form>
+              <form method="post" class="row"><input type="hidden" name="csrf" value={u.csrf} /><input type="hidden" name="slug" value={c.slug} />
+                <select name="into" aria-label="Merge into" style="min-height:36px"><option value="">Merge into…</option>{active.filter((x) => x.slug !== c.slug).map((x) => <option value={x.slug}>{x.name}</option>)}</select>
+                <button class="mini" name="action" value="merge">Merge</button>
+              </form>
+            </div>
+          )}
+        </td></tr>
+      ))}</tbody></table>
+    </div>
+  ))}
+  <form method="post" class="box frm"><input type="hidden" name="csrf" value={u.csrf} /><input type="hidden" name="action" value="add" /><input type="hidden" name="slug" value="" />
+    <h2>Add a section</h2>
+    <label>Name <input name="name" maxlength="80" required /></label>
+    <label>Desk <select name="desk">{desks.results.map((d) => <option value={d.slug}>{d.name}</option>)}</select></label>
+    <button class="btn">Add section</button>
+  </form>
+</Admin>

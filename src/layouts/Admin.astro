@@ -36,6 +36,7 @@ const u = Astro.locals.user;
     .tbl{width:100%;border-collapse:collapse;font-size:14px}.tbl td,.tbl th{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
     .pill{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--soft)}
     .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .mini[aria-current]{border-color:var(--red);color:var(--redt);font-weight:700}
     .mini{min-height:36px;padding:0 12px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;font-size:14px}
   </style>
 </head>
@@ -43,6 +44,13 @@ const u = Astro.locals.user;
   <header class="abar"><div class="wrap"><a href="/admin"><b>DayWrap <i>USA</i></b> · Newsroom admin</a>
     {u && <div class="row"><span class="meta" style="color:#c9d4ea">{u.name} · {u.role}</span><a class="ib" href="/" target="_blank">View site</a><form method="post" action="/admin/logout"><input type="hidden" name="csrf" value={u.csrf} /><button class="ib">Sign out</button></form></div>}
   </div></header>
+  {u && u.totp_enabled ? (
+    <nav class="wrap" aria-label="Admin" style="display:flex;gap:6px;flex-wrap:wrap;padding-top:14px">
+      {[['/admin', 'Dashboard'], ['/admin/articles', 'Articles'], ['/admin/sources', 'Sources'], ['/admin/sections', 'Sections']].map(([h, l]) => (
+        <a class="mini" style="display:inline-flex;align-items:center" href={h} aria-current={Astro.url.pathname === h ? 'page' : undefined}>{l}</a>
+      ))}
+    </nav>
+  ) : null}
   <main class="wrap adm"><slot /></main>
 </body>
 </html>

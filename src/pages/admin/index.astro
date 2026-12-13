@@ -3,6 +3,8 @@ import Admin from '../../layouts/Admin.astro';
 import { db } from '../../lib/db';
 import { can, postedForm } from '../../lib/auth';
 import { fullDate, parseDb } from '../../lib/time';
+import { spend, configuredProviders } from '../../newsroom/ai';
+import { runJob } from '../../newsroom/scheduler';
 
 const env = Astro.locals.runtime.env;
 const u = Astro.locals.user!;
@@ -15,13 +17,19 @@ const AGENTS: [string, string][] = [
 ];
 
 let flash = '';
+let ranNote = '';
 const f = await postedForm(Astro.request, u);
 if (Astro.request.method === 'POST' && !f) flash = 'Your session form expired. Please try again.';
 if (f) {
   const action = String(f.get('action'));
   const actor = `user:${u.id}`;
-  if (['master', 'stop', 'agents', 'settings'].includes(action) && !can(u, 'admin')) flash = 'Only admins can change automation settings.';
-  else if (action === 'master') {
+  if (['master', 'stop', 'agents', 'settings', 'run'].includes(action) && !can(u, 'admin')) flash = 'Only admins can change automation settings.';
+  else if (action === 'run') {
+    // Runs while you wait: the page request keeps the Worker alive (background work is capped at 30 s).
+    await d.audit(actor, 'manual_run_started');
+    const r = await runJob(env, 'manual_run');
+    ranNote = `Run finished: ${r.note}`;
+  } else if (action === 'master') {
     const v = f.get('value') === 'on' ? 'on' : 'off';
     await d.setSetting('automation_master', v); await d.audit(actor, `automation_${v}`);
   } else if (action === 'stop') {
@@ -53,14 +61,15 @@ if (f) {
     if (decision === 'reject') await env.DB.prepare(`UPDATE articles SET status='rejected', updated_at=datetime('now') WHERE id=? AND status='review'`).bind(id).run();
     await d.audit(actor, `article_${decision}`, `article:${id}`);
   }
-  if (!flash) return Astro.redirect('/admin');
+  if (!flash && !ranNote) return Astro.redirect('/admin');
 }
 
 const s = await d.settings();
 let agents: Record<string, boolean> = {};
 try { agents = JSON.parse(s.agents || '{}'); } catch {}
 const master = s.automation_master === 'on';
-const [queue, audit, jobs, counts] = await Promise.all([
+const [money, queue, audit, jobs, counts] = await Promise.all([
+  spend(env),
   env.DB.prepare(`SELECT a.id,a.headline,a.risk_level,a.created_at,c.name AS cat FROM articles a JOIN categories c ON c.slug=a.category_slug WHERE a.status='review' ORDER BY a.created_at LIMIT 20`).all<{ id: number; headline: string; risk_level: string; created_at: string; cat: string }>(),
   env.DB.prepare(`SELECT actor,action,target,detail,created_at FROM audit_log ORDER BY id DESC LIMIT 15`).all<{ actor: string; action: string; target: string | null; detail: string | null; created_at: string }>(),
   env.DB.prepare(`SELECT kind,status,error,payload,created_at FROM jobs ORDER BY id DESC LIMIT 10`).all<{ kind: string; status: string; error: string | null; payload: string | null; created_at: string }>(),
@@ -68,8 +77,9 @@ const [queue, audit, jobs, counts] = await Promise.all([
 ]);
 const count = (st: string) => counts.results.find((r) => r.status === st)?.n ?? 0;
 const secret = (k: string) => !!(env as unknown as Record<string, unknown>)[k];
+const providers = configuredProviders(env);
 const integrations: [string, boolean][] = [
-  ['Claude API key', secret('ANTHROPIC_API_KEY')], ['OpenAI API key', secret('OPENAI_API_KEY')], ['Gemini API key', secret('GEMINI_API_KEY')],
+  ['Claude API key', secret('ANTHROPIC_API_KEY')], ['OpenAI API key', secret('OPENAI_API_KEY')], ['Gemini API key', secret('GEMINI_API_KEY')], ['Groq API key', secret('GROQ_API_KEY')], ['OpenRouter API key', secret('OPENROUTER_API_KEY')],
   ['YouTube Data API key', secret('YOUTUBE_API_KEY')], ['Email service', secret('EMAIL_API_KEY')],
 ];
 const dt = (x: string) => fullDate(parseDb(x)!);
@@ -82,15 +92,25 @@ const SEL: Record<string, [string, string][]> = {
 <Admin title="Dashboard">
   <h1>Newsroom control</h1>
   {flash && <p class="err">{flash}</p>}
+  {ranNote && <p class="ok">{ranNote}</p>}
 
   <div class="ctrl">
     <span class="stat">{master ? `Automation on · ${Object.values(agents).filter(Boolean).length} of ${AGENTS.length} agents enabled` : 'Automation off'}</span>
     <form method="post"><input type="hidden" name="csrf" value={u.csrf} /><input type="hidden" name="action" value="master" /><input type="hidden" name="value" value={master ? 'off' : 'on'} /><button class="btn alt" style="color:#fff;border-color:#ffffff60">{master ? 'Turn automation off' : 'Turn automation on'}</button></form>
+    <form method="post"><input type="hidden" name="csrf" value={u.csrf} /><input type="hidden" name="action" value="run" /><button class="btn alt" style="color:#fff;border-color:#ffffff60" onclick="this.textContent='Running… (up to 1 min)'">Run once now</button></form>
     <form method="post"><input type="hidden" name="csrf" value={u.csrf} /><input type="hidden" name="action" value="stop" /><button class="btn stop">Emergency stop</button></form>
   </div>
-  <p class="note" style="margin-top:-8px">The agent pipeline is installed in Session 2. Until then, turning automation on only records scheduled check-ins; nothing is fetched or published.</p>
+  {providers.length === 0 && <p class="err">No AI API key is set yet, so the newsroom can scan sources but cannot write. Add <code>ANTHROPIC_API_KEY</code> as a GitHub secret and re-run the deploy.</p>}
+  <p class="note" style="margin-top:-8px">How a run works: enabled sources are scanned → duplicates removed → the best-supported story is written → quotes and numbers are checked against the sources → the Fact Checker verifies every claim → low-risk stories auto-publish only in auto mode; everything else waits for your review below.</p>
 
   <div class="grid2">
+    <div class="box"><h2>AI spending</h2>
+      <table class="tbl"><tbody>
+        <tr><td>Today</td><td><b>${money.day.toFixed(3)}</b> of ${s.ai_daily_budget_usd}</td></tr>
+        <tr><td>This month</td><td><b>${money.month.toFixed(2)}</b> of ${s.ai_monthly_budget_usd}</td></tr>
+      </tbody></table>
+      <p class="meta">Estimated from token counts and list prices. Your provider's bill is the final word. The newsroom stops writing when a limit is reached.</p>
+    </div>
     <div class="box"><h2>Articles</h2>
       <table class="tbl"><tbody>{[['Published', 'published'], ['Waiting for review', 'review'], ['In fact-check', 'fact_check'], ['Rejected', 'rejected']].map(([l, k]) => <tr><td>{l}</td><td><b>{count(k)}</b></td></tr>)}</tbody></table>
     </div>
@@ -128,7 +148,7 @@ const SEL: Record<string, [string, string][]> = {
   <div class="box"><h2>Review queue</h2>
     {queue.results.length === 0 ? <p class="meta">Nothing waiting for review.</p> : (
       <table class="tbl"><tbody>{queue.results.map((a) => (
-        <tr><td><b>{a.headline}</b><br /><span class="meta">{a.cat} · {dt(a.created_at)} · risk: {a.risk_level}</span></td>
+        <tr><td><a href={`/admin/articles/${a.id}`}><b>{a.headline}</b></a><br /><span class="meta">{a.cat} · {dt(a.created_at)} · risk: {a.risk_level}</span></td>
         <td><form method="post" class="row"><input type="hidden" name="csrf" value={u.csrf} /><input type="hidden" name="action" value="review" /><input type="hidden" name="id" value={a.id} />
           <button class="mini" name="decision" value="approve">Publish</button><button class="mini" name="decision" value="reject">Reject</button></form></td></tr>
       ))}</tbody></table>
@@ -138,7 +158,7 @@ const SEL: Record<string, [string, string][]> = {
   <div class="grid2">
     <div class="box"><h2>Recent jobs</h2>
       {jobs.results.length === 0 ? <p class="meta">No scheduled runs yet.</p> :
-        <table class="tbl"><tbody>{jobs.results.map((j) => <tr><td>{j.kind}<br /><span class="meta">{dt(j.created_at)}</span></td><td><span class="pill">{j.status}</span>{j.error && <div class="meta">{j.error}</div>}</td></tr>)}</tbody></table>}
+        <table class="tbl"><tbody>{jobs.results.map((j) => { let note = ''; try { note = j.payload ? JSON.parse(j.payload).note : ''; } catch {} return <tr><td>{j.kind.replace('_', ' ')}<br /><span class="meta">{dt(j.created_at)}</span></td><td><span class="pill">{j.status}</span>{note && <div>{note}</div>}{j.error && <div class="meta">{j.error}</div>}</td></tr>; })}</tbody></table>}
     </div>
     <div class="box"><h2>Audit log</h2>
       <table class="tbl"><tbody>{audit.results.map((r) => <tr><td>{r.action.replace(/_/g, ' ')}{r.detail && <div class="meta">{r.detail}</div>}</td><td class="meta">{r.actor}<br />{dt(r.created_at)}</td></tr>)}</tbody></table>
@@ -146,6 +166,6 @@ const SEL: Record<string, [string, string][]> = {
   </div>
 
   <div class="box"><h2>Analytics & revenue</h2>
-    <p class="meta">Traffic, Search Console, ad revenue, RPM and cost charts are added in Session 3. They will only show figures from connected sources: no demo numbers.</p>
+    <p class="meta">Traffic, Search Console, ad revenue and RPM charts are added in Session 3. They will only show figures from connected sources: no demo numbers.</p>
   </div>
 </Admin>

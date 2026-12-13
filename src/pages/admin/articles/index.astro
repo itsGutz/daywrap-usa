@@ -1,0 +1,19 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import { fullDate, parseDb } from '../../../lib/time';
+const env = Astro.locals.runtime.env;
+const STATUSES = ['review', 'published', 'rejected', 'draft', 'archived'];
+const st = STATUSES.includes(Astro.url.searchParams.get('status') ?? '') ? Astro.url.searchParams.get('status')! : 'review';
+const rows = (await env.DB.prepare(`SELECT a.id,a.headline,a.status,a.risk_level,a.created_at,a.published_at,a.views,c.name AS cat FROM articles a JOIN categories c ON c.slug=a.category_slug WHERE a.status=? ORDER BY a.id DESC LIMIT 100`).bind(st).all<{ id: number; headline: string; status: string; risk_level: string; created_at: string; published_at: string | null; views: number; cat: string }>()).results;
+---
+<Admin title="Articles">
+  <h1>Articles</h1>
+  <div class="row" style="margin-bottom:14px">{STATUSES.map((s) => <a class="mini" style="display:inline-flex;align-items:center" href={`?status=${s}`} aria-current={s === st ? 'page' : undefined}>{s === 'review' ? 'Waiting for review' : s[0].toUpperCase() + s.slice(1)}</a>)}</div>
+  <div class="box">
+    {rows.length === 0 ? <p class="meta">No articles here.</p> : (
+      <table class="tbl"><tbody>{rows.map((a) => (
+        <tr><td><a href={`/admin/articles/${a.id}`}><b>{a.headline}</b></a><br /><span class="meta">{a.cat} · risk {a.risk_level} · created {fullDate(parseDb(a.created_at)!)}{a.status === 'published' && ` · ${a.views} views`}</span></td></tr>
+      ))}</tbody></table>
+    )}
+  </div>
+</Admin>
