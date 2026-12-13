@@ -20,9 +20,8 @@
   "kv_namespaces": [
     { "binding": "SESSION" }
   ],
-  "r2_buckets": [
-    { "binding": "MEDIA", "bucket_name": "daywrap-media" }
-  ],
+  // Image storage (R2) is added in Session 2, when the Image Manager agent needs it.
+  // "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "daywrap-media" }],
   // Newsroom heartbeat. The interval actually used is read from admin settings
   // (5/15/30/60 min); the cron fires every 5 minutes and skips when not due.
   "triggers": { "crons": ["*/5 * * * *"] }

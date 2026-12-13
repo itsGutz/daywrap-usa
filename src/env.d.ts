@@ -3,7 +3,7 @@
 interface Env {
   DB: D1Database;
   SESSION: KVNamespace;
-  MEDIA: R2Bucket;
+  MEDIA?: R2Bucket; // added in Session 2
   ASSETS: Fetcher;
   SITE_NAME: string;
   SITE_TZ: string;

@@ -46,7 +46,7 @@ In this repository: **Settings → Secrets and variables → Actions → New rep
 Go to **Actions → Build and deploy → Run workflow**. When it turns green, your site is at
 `https://daywrap-usa.<your-subdomain>.workers.dev` (the address is shown in the deploy log and under Workers & Pages).
 
-The first deploy creates the database, storage and session store in your Cloudflare account automatically.
+The first deploy creates the database and session store in your Cloudflare account automatically. (Image storage on R2 is added in Session 2.)
 
 ### 5. Create your admin account
 Open `/admin/setup` on your site, enter the `SETUP_TOKEN`, your name, email and a password. Then scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or Authy). After that, the setup page locks itself permanently.
