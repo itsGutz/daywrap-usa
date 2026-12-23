@@ -12,7 +12,7 @@ const u = Astro.locals.user;
   <title>{title} | DayWrap USA Admin</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <script is:inline>try{const t=localStorage.getItem('dw_theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
-  <style>
+  <style is:global>
     .abar{background:var(--navy);color:#fff}.abar .wrap{display:flex;gap:12px;align-items:center;justify-content:space-between;padding-block:12px;flex-wrap:wrap}
     .abar b{font:900 20px "Libre Franklin",sans-serif}.abar b i{font-style:normal;color:#ff4d63}
     .abar form{margin:0}.abar .ib{color:#fff}
