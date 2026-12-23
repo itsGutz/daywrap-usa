@@ -13,7 +13,9 @@ YouTube: [youtube.com/@daywrapusa](https://youtube.com/@daywrapusa)
 | Admin: owner setup, sign-in with required two-factor codes, roles, master switch, emergency stop, agent switches, publishing and budget settings, review queue, job and audit logs | ✅ Session 1 |
 | Security: hashed passwords, server-side sessions, CSRF and origin checks, login rate limiting, Content Security Policy, secure headers, escaped output | ✅ Session 1 |
 | Newsroom engine: AI provider layer with budgets and fallback, source scanning, duplicate detection, writer, quote/number checks, fact checker, risk routing, publisher, admin tools for sources, articles, sections and corrections | ✅ Session 2 |
-| YouTube sync, newsletter sending, social posting, analytics, revenue charts, ad slots | Session 3 |
+| YouTube: latest channel videos on the homepage, a Video page and watch pages (no API key needed) | ✅ |
+| Analytics: cookie-free page views per day, top pages and sections, countries, US share, traffic sources, published/blocked articles, AI spend | ✅ |
+| Newsletter sending, social posting, Search Console, ad slots with consent, custom domain | Next |
 
 The site shows **no sample or invented stories**. Pages show a short empty state until real, verified articles are published. Live data panels (stocks, crypto, scores, weather) say "Not connected" until an authorized provider is added.
 

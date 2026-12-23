@@ -46,7 +46,7 @@ const u = Astro.locals.user;
   </div></header>
   {u && u.totp_enabled ? (
     <nav class="wrap" aria-label="Admin" style="display:flex;gap:6px;flex-wrap:wrap;padding-top:14px">
-      {[['/admin', 'Dashboard'], ['/admin/articles', 'Articles'], ['/admin/sources', 'Sources'], ['/admin/sections', 'Sections']].map(([h, l]) => (
+      {[['/admin', 'Dashboard'], ['/admin/articles', 'Articles'], ['/admin/sources', 'Sources'], ['/admin/sections', 'Sections'], ['/admin/analytics', 'Analytics']].map(([h, l]) => (
         <a class="mini" style="display:inline-flex;align-items:center" href={h} aria-current={Astro.url.pathname === h ? 'page' : undefined}>{l}</a>
       ))}
     </nav>

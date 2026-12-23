@@ -8,6 +8,8 @@ import Empty from '../components/Empty.astro';
 import Newsletter from '../components/Newsletter.astro';
 import HeroArt from '../components/HeroArt.astro';
 import Thumb from '../components/Thumb.astro';
+import Videos from '../components/Videos.astro';
+import { latestVideos } from '../lib/youtube';
 import { db } from '../lib/db';
 import { ago, parseDb } from '../lib/time';
 
@@ -19,6 +21,7 @@ const [featured, latest, trending, mostRead, picks, desks, states, cities] = awa
 const rest = latest.filter((a) => a.id !== featured?.id).slice(0, 12);
 const deskBlocks = (await Promise.all(['politics', 'business', 'money', 'sports', 'tech', 'science'].map(async (s) => ({ desk: desks.find((k) => k.slug === s), items: await d.byDesk(s, 4) }))))
   .filter((b) => b.desk && b.items.length);
+const videos = await latestVideos(env, await d.setting('youtube_channel_id'), 4);
 const wraps = await Promise.all(['daily-morning-news-wrap', 'daily-evening-news-wrap'].map((s) => d.byCategory(s, 1)));
 ---
 <Base current="home">
@@ -75,7 +78,7 @@ const wraps = await Promise.all(['daily-morning-news-wrap', 'daily-evening-news-
 
   <section class="sec wrap" id="videos">
     <SectionHead title="Video" href="/videos" link="All videos" />
-    <p>Watch the morning and evening wraps and explainers on our YouTube channel. <a href={env.YOUTUBE_CHANNEL} target="_blank" rel="noopener" style="color:var(--link);font-weight:700">youtube.com/@daywrapusa</a></p>
+    <Videos videos={videos} channel={env.YOUTUBE_CHANNEL} />
   </section>
 
   <section class="sec wrap">

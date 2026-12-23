@@ -1,0 +1,64 @@
+---
+// Traffic and newsroom analytics from the site's own, cookie-free counts.
+// Everything here is real data from this site; nothing is estimated or simulated.
+import Admin from '../../layouts/Admin.astro';
+const env = Astro.locals.runtime.env;
+const DAYS = [7, 30, 90].includes(Number(Astro.url.searchParams.get('days'))) ? Number(Astro.url.searchParams.get('days')) : 30;
+const since = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(Date.now() - (DAYS - 1) * 864e5));
+const q = <T,>(sql: string, ...b: unknown[]) => env.DB.prepare(sql).bind(...b).all<T>().then((r) => r.results);
+type Row = { k: string; n: number };
+const [daily, pages, countries, sources, cats, pub, rej, spend, monthly] = await Promise.all([
+  q<Row>(`SELECT day AS k, SUM(views) AS n FROM pageviews WHERE day >= ? GROUP BY day ORDER BY day`, since),
+  q<Row>(`SELECT path AS k, SUM(views) AS n FROM pageviews WHERE day >= ? GROUP BY path ORDER BY n DESC LIMIT 10`, since),
+  q<Row>(`SELECT country AS k, SUM(views) AS n FROM pageviews WHERE day >= ? GROUP BY country ORDER BY n DESC LIMIT 10`, since),
+  q<Row>(`SELECT source AS k, SUM(views) AS n FROM pageviews WHERE day >= ? AND source <> 'internal' GROUP BY source ORDER BY n DESC LIMIT 10`, since),
+  q<Row>(`SELECT c.name AS k, SUM(p.views) AS n FROM pageviews p JOIN articles a ON p.path = '/news/' || a.slug JOIN categories c ON c.slug=a.category_slug WHERE p.day >= ? GROUP BY c.name ORDER BY n DESC LIMIT 10`, since),
+  q<Row>(`SELECT date(published_at) AS k, COUNT(*) AS n FROM articles WHERE status='published' AND published_at >= ? GROUP BY k ORDER BY k`, since),
+  q<Row>(`SELECT date(created_at) AS k, COUNT(*) AS n FROM articles WHERE status='rejected' AND created_at >= ? GROUP BY k ORDER BY k`, since),
+  q<Row>(`SELECT date(created_at) AS k, ROUND(SUM(cost_usd),3) AS n FROM ai_usage WHERE created_at >= ? GROUP BY k ORDER BY k`, since),
+  q<Row>(`SELECT substr(day,1,7) AS k, SUM(views) AS n FROM pageviews GROUP BY k ORDER BY k DESC LIMIT 12`),
+]);
+const total = daily.reduce((a, r) => a + r.n, 0);
+const us = countries.find((c) => c.k === 'US')?.n ?? 0;
+const allCountries = (await q<{ n: number }>(`SELECT SUM(views) AS n FROM pageviews WHERE day >= ?`, since))[0]?.n ?? 0;
+const sum = (rs: Row[]) => rs.reduce((a, r) => a + r.n, 0);
+const label = (path: string) => (path === '/' ? 'Homepage' : path);
+const blocks: { title: string; rows: Row[]; fmt?: (n: number) => string; empty: string }[] = [
+  { title: 'Page views per day', rows: daily, empty: 'No visits recorded yet.' },
+  { title: 'Most popular pages', rows: pages.map((r) => ({ ...r, k: label(r.k) })), empty: 'No visits recorded yet.' },
+  { title: 'Most popular sections', rows: cats, empty: 'No article views yet.' },
+  { title: 'Traffic by country', rows: countries, empty: 'No visits recorded yet.' },
+  { title: 'Traffic sources (other sites)', rows: sources, empty: 'No visits recorded yet.' },
+  { title: 'Monthly page views', rows: monthly, empty: 'No visits recorded yet.' },
+  { title: 'Articles published per day', rows: pub, empty: 'Nothing published in this period.' },
+  { title: 'Articles blocked per day', rows: rej, empty: 'Nothing blocked in this period.' },
+  { title: 'AI spending per day (USD)', rows: spend, fmt: (n) => `$${n.toFixed(3)}`, empty: 'No AI usage in this period.' },
+];
+---
+<Admin title="Analytics">
+  <h1>Analytics</h1>
+  <div class="row" style="margin-bottom:14px">{[7, 30, 90].map((n) => <a class="mini" style="display:inline-flex;align-items:center" href={`?days=${n}`} aria-current={n === DAYS ? 'page' : undefined}>Last {n} days</a>)}</div>
+  <div class="grid2">
+    <div class="box"><h2>Page views</h2><p style="font:800 40px/1 'Libre Franklin'">{total.toLocaleString('en-US')}</p><p class="meta">last {DAYS} days</p></div>
+    <div class="box"><h2>From the United States</h2><p style="font:800 40px/1 'Libre Franklin'">{allCountries ? Math.round((us / allCountries) * 100) : 0}%</p><p class="meta">{us.toLocaleString('en-US')} of {allCountries.toLocaleString('en-US')} views</p></div>
+  </div>
+  <div class="grid2">
+    {blocks.map((b) => {
+      const max = Math.max(1, ...b.rows.map((r) => r.n));
+      return (
+        <div class="box"><h2>{b.title}</h2>
+          {b.rows.length === 0 ? <p class="meta">{b.empty}</p> : (
+            <div style="display:grid;gap:6px">{b.rows.map((r) => (
+              <div style="display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) auto;gap:8px;align-items:center;font-size:14px">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title={r.k}>{r.k}</span>
+                <span style="height:12px;background:var(--soft);border-radius:3px;overflow:hidden"><span style={`display:block;height:100%;width:${(r.n / max) * 100}%;background:var(--red)`}></span></span>
+                <b>{b.fmt ? b.fmt(r.n) : r.n.toLocaleString('en-US')}</b>
+              </div>
+            ))}{b.title.includes('per day') && <p class="meta">Total: {b.fmt ? b.fmt(sum(b.rows)) : sum(b.rows).toLocaleString('en-US')}</p>}</div>
+          )}
+        </div>
+      );
+    })}
+  </div>
+  <p class="meta">Counted by the site itself without cookies or personal data; bots and crawlers are excluded. Google Analytics, Search Console and ad revenue appear here once those accounts are connected.</p>
+</Admin>

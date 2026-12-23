@@ -1,0 +1,20 @@
+---
+import type { Video } from '../lib/youtube';
+import { ago } from '../lib/time';
+interface Props { videos: Video[] | null; channel: string }
+const { videos, channel } = Astro.props;
+---
+{videos && videos.length ? (
+  <div class="cards">
+    {videos.map((v) => (
+      <a class="card" href={`/video/${v.id}`}>
+        <span class="th"><img src={v.thumb} alt="" width="480" height="360" loading="lazy" decoding="async" /></span>
+        <span class="tag">Video</span>
+        <h3>{v.title}</h3>
+        <span class="meta">{ago(new Date(v.published))}</span>
+      </a>
+    ))}
+  </div>
+) : (
+  <p>Watch the morning and evening wraps and explainers on our YouTube channel: <a href={channel} target="_blank" rel="noopener" style="color:var(--link);font-weight:700">youtube.com/@daywrapusa</a></p>
+)}

@@ -1,0 +1,25 @@
+---
+import Base from '../../layouts/Base.astro';
+import SectionHead from '../../components/SectionHead.astro';
+import Videos from '../../components/Videos.astro';
+import { latestVideos } from '../../lib/youtube';
+import { db } from '../../lib/db';
+import { fullDate } from '../../lib/time';
+const env = Astro.locals.runtime.env;
+const id = Astro.params.id!;
+if (!/^[\w-]{11}$/.test(id)) return Astro.rewrite('/404');
+const vids = (await latestVideos(env, await db(env).setting('youtube_channel_id'), 15)) ?? [];
+const v = vids.find((x) => x.id === id);
+if (!v) return Astro.redirect(`https://www.youtube.com/watch?v=${id}`);
+const ld = [{ '@context': 'https://schema.org', '@type': 'VideoObject', name: v.title, description: v.description || v.title, thumbnailUrl: [v.thumb], uploadDate: v.published, embedUrl: `https://www.youtube-nocookie.com/embed/${v.id}` }];
+---
+<Base title={v.title} description={v.description.slice(0, 155) || v.title} image={v.thumb} jsonLd={ld} current="desk:video">
+  <div class="wrap">
+    <div class="ph"><nav class="crumb"><a href="/">Home</a> › <a href="/videos">Video</a></nav><h1 style="font-size:clamp(26px,3.6vw,40px)">{v.title}</h1><p class="meta">{fullDate(new Date(v.published))}</p></div>
+    <div style="aspect-ratio:16/9;max-width:960px;border-radius:10px;overflow:hidden;background:#000">
+      <iframe src={`https://www.youtube-nocookie.com/embed/${v.id}`} title={v.title} width="960" height="540" style="width:100%;height:100%;border:0" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    </div>
+    {v.description && <div class="prose" style="white-space:pre-line">{v.description}</div>}
+    <section class="sec"><SectionHead title="More videos" href="/videos" link="All videos" /><Videos videos={vids.filter((x) => x.id !== v.id).slice(0, 4)} channel={env.YOUTUBE_CHANNEL} /></section>
+  </div>
+</Base>

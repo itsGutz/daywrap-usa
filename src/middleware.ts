@@ -17,6 +17,23 @@ const CSP = [
   'upgrade-insecure-requests',
 ].join('; ');
 
+const BOT = /bot|crawl|spider|slurp|preview|fetch|monitor|headless|lighthouse|curl|wget|python|httpclient/i;
+
+/** Counts a page view: aggregated per day/path/country/source. No cookies, no IP, no personal data. */
+function countView(env: Env, req: Request, url: URL) {
+  const ua = req.headers.get('user-agent') ?? '';
+  if (!ua || BOT.test(ua)) return null;
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+  const country = ((req as unknown as { cf?: { country?: string } }).cf?.country ?? '??').slice(0, 2);
+  let source = 'direct';
+  try {
+    const ref = new URL(req.headers.get('referer') ?? '');
+    source = ref.host === url.host ? 'internal' : ref.host.replace(/^www\./, '').slice(0, 80);
+  } catch {}
+  return env.DB.prepare(`INSERT INTO pageviews (day,path,country,source,views) VALUES (?,?,?,?,1)
+    ON CONFLICT(day,path,country,source) DO UPDATE SET views=views+1`).bind(day, url.pathname.slice(0, 200), country, source).run();
+}
+
 const PUBLIC_ADMIN = new Set(['/admin/login', '/admin/setup']);
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
@@ -44,7 +61,11 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   if (pathname.startsWith('/admin')) {
     h.set('Cache-Control', 'no-store');
     h.set('X-Robots-Tag', 'noindex, nofollow');
-  } else if (!h.has('Cache-Control') && ctx.request.method === 'GET') {
+  } else if (ctx.request.method === 'GET' && res.status === 200 && (h.get('content-type') ?? '').includes('text/html') && !pathname.startsWith('/api')) {
+    const p = countView(env, ctx.request, ctx.url);
+    if (p) ctx.locals.runtime.ctx.waitUntil(p.catch(() => {}));
+  }
+  if (!pathname.startsWith('/admin') && !h.has('Cache-Control') && ctx.request.method === 'GET') {
     // Short edge cache for public pages; news pages stay fresh.
     h.set('Cache-Control', 'public, max-age=60, s-maxage=120, stale-while-revalidate=300');
   }
