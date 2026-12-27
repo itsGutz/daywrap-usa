@@ -1,0 +1,91 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { can, postedForm } from '../../lib/auth';
+import { parseLayout, logoUrl, type Layout } from '../../lib/layout';
+const env = Astro.locals.runtime.env;
+const u = Astro.locals.user!;
+const get = async () => parseLayout((await env.DB.prepare(`SELECT value FROM settings WHERE key='layout'`).first<{ value: string }>())?.value);
+const save = (l: Layout) => env.DB.prepare(`INSERT INTO settings (key,value) VALUES ('layout',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=datetime('now')`).bind(JSON.stringify(l)).run();
+let L = await get();
+let flash = '';
+const f = await postedForm(Astro.request, u);
+if (Astro.request.method === 'POST' && !f) flash = 'Your form expired. Please try again.';
+if (f) {
+  if (!can(u, 'admin')) flash = 'Only admins can change the appearance.';
+  else {
+    const action = String(f.get('action'));
+    const on = (k: string) => f.get(k) === 'on';
+    if (action === 'toggles') {
+      L = { ...L, ticker: on('ticker'), logoText: on('logoText'),
+        live: { stocks: on('live.stocks'), crypto: on('live.crypto'), scores: on('live.scores'), weather: on('live.weather'), alerts: on('live.alerts') },
+        home: Object.fromEntries(Object.keys(L.home).map((k) => [k, on(`home.${k}`)])) as Layout['home'] };
+      await save(L);
+      const desks = (await env.DB.prepare('SELECT slug FROM desks').all<{ slug: string }>()).results;
+      await env.DB.batch(desks.map((d) => env.DB.prepare('UPDATE desks SET enabled=? WHERE slug=?').bind(on(`desk.${d.slug}`) ? 1 : 0, d.slug)));
+    }
+    if (action === 'logo') {
+      const file = f.get('logo');
+      const OK = ['image/png', 'image/jpeg', 'image/webp'];
+      if (!(file instanceof File) || !file.size) flash = 'Choose an image file first.';
+      else if (!OK.includes(file.type)) flash = 'Use a PNG, JPG or WebP image.';
+      else if (file.size > 500_000) flash = 'That image is over 500 KB. Please use a smaller one.';
+      else {
+        await env.SESSION.put('site:logo', await file.arrayBuffer(), { metadata: { type: file.type } });
+        L = { ...L, logoVersion: Date.now().toString(36) }; await save(L);
+      }
+    }
+    if (action === 'logo_reset') { await env.SESSION.delete('site:logo'); L = { ...L, logoVersion: '' }; await save(L); }
+    if (!flash) {
+      await env.DB.prepare(`INSERT INTO audit_log (actor,action) VALUES (?,?)`).bind(`user:${u.id}`, `appearance_${action}`).run();
+      return Astro.redirect('/admin/appearance?saved=1');
+    }
+  }
+}
+const desks = (await env.DB.prepare('SELECT slug,name,enabled FROM desks ORDER BY position').all<{ slug: string; name: string; enabled: number }>()).results;
+const LIVE: [keyof Layout['live'], string][] = [['stocks', 'Stock market'], ['crypto', 'Cryptocurrency prices'], ['scores', 'Sports scores'], ['weather', 'Weather'], ['alerts', 'Severe weather alerts']];
+const HOME: [keyof Layout['home'], string][] = [['trending', 'Trending'], ['mostRead', 'Most read'], ['wrap', 'Daily news wrap'], ['picks', "Editor's picks"], ['desks', 'Section blocks (Politics, Business, Sports…)'], ['videos', 'YouTube videos'], ['states', 'News by state'], ['newsletter', 'Newsletter signup']];
+const saved = Astro.url.searchParams.get('saved');
+---
+<Admin title="Appearance">
+  <h1>Appearance</h1>
+  {flash && <p class="err">{flash}</p>}
+  {saved && !flash && <p class="ok">Saved. Refresh your site to see the change.</p>}
+
+  <form method="post" enctype="multipart/form-data" class="box">
+    <input type="hidden" name="csrf" value={u.csrf} />
+    <h2>Logo</h2>
+    <div class="row" style="gap:18px;align-items:center;margin-bottom:12px">
+      <div style="background:var(--navy);padding:12px 16px;border-radius:8px;display:flex;gap:10px;align-items:center">
+        <img src={logoUrl(L)} alt="Current logo" style="height:44px;width:auto;max-width:220px;border-radius:6px" />
+        {L.logoText && <b style="color:#fff;font:900 22px 'Libre Franklin'">DayWrap <i style="font-style:normal;color:#ff4d63">USA</i></b>}
+      </div>
+      <span class="meta">{L.logoVersion ? 'Your uploaded logo' : 'Default logo'}</span>
+    </div>
+    <div class="frm" style="max-width:none">
+      <label>Upload a new logo (PNG, JPG or WebP, up to 500 KB; a square image works best) <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" style="padding:8px" /></label>
+      <div class="row"><button class="btn" name="action" value="logo">Upload logo</button>{L.logoVersion && <button class="mini" name="action" value="logo_reset">Go back to the default logo</button>}</div>
+    </div>
+  </form>
+
+  <form method="post" class="box">
+    <input type="hidden" name="csrf" value={u.csrf} /><input type="hidden" name="action" value="toggles" />
+    <div class="grid2" style="align-items:start">
+      <div>
+        <h2>Header</h2>
+        <label class="ag"><span>Show "DayWrap USA" text next to the logo</span><input type="checkbox" name="logoText" checked={L.logoText} /></label>
+        <label class="ag" style="margin-top:8px"><span>Breaking news ticker</span><input type="checkbox" name="ticker" checked={L.ticker} /></label>
+        <h2 style="margin-top:18px">Live data bar</h2>
+        <p class="meta">These show "Not connected" until a data provider is added, so they start switched off.</p>
+        <div style="display:grid;gap:8px">{LIVE.map(([k, n]) => <label class="ag"><span>{n}</span><input type="checkbox" name={`live.${k}`} checked={L.live[k]} /></label>)}</div>
+      </div>
+      <div>
+        <h2>Homepage sections</h2>
+        <div style="display:grid;gap:8px">{HOME.map(([k, n]) => <label class="ag"><span>{n}</span><input type="checkbox" name={`home.${k}`} checked={L.home[k]} /></label>)}</div>
+        <h2 style="margin-top:18px">Menu (top navigation)</h2>
+        <p class="meta">Switching a desk off hides it from the menu. To hide a single section like NFL or Cryptocurrency, use <a href="/admin/sections" style="color:var(--link)">Sections</a>.</p>
+        <div style="display:grid;gap:8px">{desks.map((d) => <label class="ag"><span>{d.name}</span><input type="checkbox" name={`desk.${d.slug}`} checked={!!d.enabled} /></label>)}</div>
+      </div>
+    </div>
+    <p style="margin-top:14px"><button class="btn">Save changes</button></p>
+  </form>
+</Admin>

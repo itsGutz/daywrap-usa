@@ -2,6 +2,7 @@
 import '../styles/global.css';
 import { db } from '../lib/db';
 import { todayLine } from '../lib/time';
+import { parseLayout, logoUrl } from '../lib/layout';
 
 interface Props {
   title?: string;
@@ -21,11 +22,14 @@ const fullTitle = title ? `${title} | ${site}` : `${site} — America's News. Yo
 const canonical = Astro.props.canonical ?? new URL(Astro.url.pathname, Astro.site ?? Astro.url).toString();
 const origin = (Astro.site ?? Astro.url).origin;
 const image = Astro.props.image ?? `${origin}/og-default.svg`;
-const [desks, breaking, pages] = await Promise.all([d.desks(), d.breaking(), d.pages()]);
+const [desks, breakingAll, pages, layoutRaw] = await Promise.all([d.desks(), d.breaking(), d.pages(), d.setting('layout')]);
+const L = parseLayout(layoutRaw);
+const logo = logoUrl(L);
+const breaking = L.ticker ? breakingAll : [];
 const page = (s: string) => pages.find((p) => p.slug === s);
 const org = {
   '@context': 'https://schema.org', '@type': 'NewsMediaOrganization', name: site, url: origin,
-  logo: { '@type': 'ImageObject', url: `${origin}/favicon.svg` }, sameAs: [env.YOUTUBE_CHANNEL],
+  logo: { '@type': 'ImageObject', url: `${origin}${logo}` }, sameAs: [env.YOUTUBE_CHANNEL],
   ...(page('editorial-policy') && { publishingPrinciples: `${origin}/editorial-policy` }),
   ...(page('corrections-policy') && { correctionsPolicy: `${origin}/corrections-policy` }),
 };
@@ -34,7 +38,7 @@ const footCols: [string, string[]][] = [
   ['Standards', ['editorial-policy', 'fact-checking-policy', 'corrections-policy', 'ai-content-disclosure', 'affiliate-disclosure']],
   ['Legal', ['privacy-policy', 'terms-and-conditions', 'cookie-policy', 'copyright-policy', 'disclaimer']],
 ];
-const live = ['Stocks', 'Crypto', 'Scores', 'Weather', 'Alerts'];
+const live = ([['stocks', 'Stocks'], ['crypto', 'Crypto'], ['scores', 'Scores'], ['weather', 'Weather'], ['alerts', 'Alerts']] as const).filter(([k]) => L.live[k]).map(([, n]) => n);
 ---
 <!DOCTYPE html>
 <html lang="en-US">
@@ -53,7 +57,7 @@ const live = ['Stocks', 'Crypto', 'Scores', 'Weather', 'Alerts'];
   <meta property="og:image" content={image} />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="theme-color" content="#0b2149" />
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href={logo} />
   <link rel="alternate" type="application/rss+xml" title={`${site} — Latest`} href="/rss.xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -69,8 +73,8 @@ const live = ['Stocks', 'Crypto', 'Scores', 'Weather', 'Alerts'];
   <header class="top">
     <div class="wrap">
       <a class="logo" href="/" aria-label={`${site} home`}>
-        <img src="/favicon.svg" width="44" height="44" alt="" />
-        <span><b>DayWrap <i>USA</i></b><small>America's News. Your Daily Wrap.</small></span>
+        <img src={logo} height="44" alt={L.logoText ? '' : site} style="height:44px;width:auto;max-width:220px;border-radius:6px" />
+        {L.logoText && <span><b>DayWrap <i>USA</i></b><small>America's News. Your Daily Wrap.</small></span>}
       </a>
       <div class="topr">
         <span class="meta">{todayLine()} · ET</span>
@@ -92,9 +96,9 @@ const live = ['Stocks', 'Crypto', 'Scores', 'Weather', 'Alerts'];
       <div class="wrap"><strong>Breaking</strong><div class="tw"><div class="tr">{breaking.map((a) => <a href={`/news/${a.slug}`}>{a.headline}</a>)}</div></div></div>
     </div>
   )}
-  <div class="live" aria-label="Live data status">
+  {live.length > 0 && <div class="live" aria-label="Live data status">
     <div class="wrap">{live.map((n) => <div title={`${n}: no authorized data provider connected`}><span class="dot"></span><b>{n}</b> Not connected</div>)}</div>
-  </div>
+  </div>}
 
   <main id="main"><slot /></main>
 
