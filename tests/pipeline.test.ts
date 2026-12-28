@@ -112,5 +112,20 @@ console.log('run 7:', r.note);
 assert.match(r.note, /budget/i);
 assert.equal(calls.filter((c) => c.includes('anthropic')).length, before);
 
+// 8. A story from a single news-outlet tip (trust 4) is not written at all
+await reset();
+await DB.batch([
+  DB.prepare(`UPDATE sources SET enabled=0`),
+  DB.prepare(`INSERT INTO sources (name,kind,url,license,commercial_use,trust_level,enabled) VALUES ('Test outlet','rss','https://outlet.example/rss','tips',0,4,1)`),
+]);
+const outletFetch = (async (i: RequestInfo | URL, init?: RequestInit) =>
+  String(i) === 'https://outlet.example/rss' ? new Response(rss('City council approves new downtown park plan', 'https://outlet.example/story')) : fetcher(i, init)) as typeof fetch;
+const callsBefore8 = calls.filter((c) => c.includes('anthropic')).length;
+r = await runPipeline(env, { fetcher: outletFetch });
+console.log('run 8:', r.note);
+assert.equal(r.article, undefined);
+assert.equal(calls.filter((c) => c.includes('anthropic')).length, callsBefore8, 'no AI spend on single-outlet tips');
+await DB.batch([DB.prepare(`DELETE FROM discoveries WHERE source_id IN (SELECT id FROM sources WHERE url='https://outlet.example/rss')`), DB.prepare(`DELETE FROM sources WHERE url='https://outlet.example/rss'`)]);
+
 console.log('\nAll newsroom pipeline tests passed.');
 await dispose();
