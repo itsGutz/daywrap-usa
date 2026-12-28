@@ -127,5 +127,30 @@ assert.equal(r.article, undefined);
 assert.equal(calls.filter((c) => c.includes('anthropic')).length, callsBefore8, 'no AI spend on single-outlet tips');
 await DB.batch([DB.prepare(`DELETE FROM discoveries WHERE source_id IN (SELECT id FROM sources WHERE url='https://outlet.example/rss')`), DB.prepare(`DELETE FROM sources WHERE url='https://outlet.example/rss'`)]);
 
+// 9. Malformed writer JSON is repaired (unescaped quotes) and the story still goes through
+await reset();
+let rawReply = '';
+const badJson = (async (i: RequestInfo | URL, init?: RequestInit) => {
+  if (String(i).includes('anthropic') && JSON.parse(String(init!.body)).system.includes('news writer')) {
+    rawReply = JSON.stringify(goodDraft).replace('"summary":"The Consumer', '"summary":"The "Consumer');
+    return Response.json({ content: [{ type: 'text', text: rawReply }], usage: { input_tokens: 10, output_tokens: 10 } });
+  }
+  return fetcher(i, init);
+}) as typeof fetch;
+r = await runPipeline(env, { fetcher: badJson });
+console.log('run 9:', r.note);
+assert.ok(rawReply.length > 0);
+assert.ok(r.article, 'story written despite malformed JSON');
+
+// 10. A writer that never returns usable JSON: the story is dropped, not retried forever
+await reset();
+const junk = (async (i: RequestInfo | URL, init?: RequestInit) =>
+  String(i).includes('anthropic') ? Response.json({ content: [{ type: 'text', text: 'Sorry, I cannot help.' }], usage: { input_tokens: 10, output_tokens: 10 } }) : fetcher(i, init)) as typeof fetch;
+r = await runPipeline(env, { fetcher: junk });
+console.log('run 10:', r.note);
+assert.match(r.note, /blocked at writer/);
+const left = await DB.prepare(`SELECT COUNT(*) n FROM discoveries WHERE status IN ('new','clustered')`).first<{ n: number }>();
+assert.equal(left!.n, 0, 'failed story is not left in the queue');
+
 console.log('\nAll newsroom pipeline tests passed.');
 await dispose();

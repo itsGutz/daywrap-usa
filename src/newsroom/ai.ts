@@ -1,3 +1,5 @@
+import { jsonrepair } from 'jsonrepair';
+
 // Provider-independent AI layer: provider selection, cheap/strong model routing,
 // automatic fallback, retries, request caching, token + cost tracking, and hard
 // daily/monthly spending limits. API keys are Worker secrets and never reach the browser.
@@ -5,7 +7,7 @@
 export type Tier = 'cheap' | 'strong';
 export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'groq' | 'openrouter';
 
-export interface AiRequest { agent: string; tier: Tier; system: string; prompt: string; maxTokens?: number; json?: boolean; cacheKey?: string }
+export interface AiRequest { agent: string; tier: Tier; system: string; prompt: string; maxTokens?: number; json?: boolean; cacheKey?: string; validate?: (text: string) => void }
 export interface AiResult { text: string; provider: ProviderId; model: string; inputTokens: number; outputTokens: number; costUsd: number; cached: boolean }
 
 export class BudgetExceeded extends Error {}
@@ -102,7 +104,11 @@ export function makeAi(env: Env, s: Settings, fetcher: typeof fetch = fetch) {
       // Request cache (KV): identical prompts within 6 hours are not paid for twice.
       const ck = req.cacheKey ?? `ai:${await sha(`${req.tier}|${req.system}|${req.prompt}`)}`;
       const hit = await env.SESSION.get(ck);
-      if (hit) return { ...(JSON.parse(hit) as AiResult), cached: true, costUsd: 0 };
+      if (hit) {
+        const h = JSON.parse(hit) as AiResult;
+        try { req.validate?.(h.text); return { ...h, cached: true, costUsd: 0 }; }
+        catch { await env.SESSION.delete(ck); } // never reuse a reply that can't be used
+      }
 
       const sp = await spend(env);
       if (sp.day >= daily) throw new BudgetExceeded(`Daily AI budget reached ($${sp.day.toFixed(2)} of $${daily}).`);
@@ -113,12 +119,14 @@ export function makeAi(env: Env, s: Settings, fetcher: typeof fetch = fetch) {
         const model = models[p][req.tier];
         for (let attempt = 0; attempt < 3; attempt++) {
           try {
-            const r = await callOnce(p, model, req);
+            const r = await callOnce(p, model, attempt ? { ...req, prompt: `${req.prompt}\n\nIMPORTANT: your previous reply was not valid JSON. Reply with ONE valid JSON object only; escape every double quote inside strings as \\".` } : req);
             const [pi, po] = price(model);
             const cost = (r.inTok * pi + r.outTok * po) / 1e6;
             await env.DB.prepare(`INSERT INTO ai_usage (provider,model,agent,input_tokens,output_tokens,cost_usd) VALUES (?,?,?,?,?,?)`)
               .bind(p, model, req.agent, r.inTok, r.outTok, cost).run();
             const out: AiResult = { text: r.text, provider: p, model, inputTokens: r.inTok, outputTokens: r.outTok, costUsd: cost, cached: false };
+            try { req.validate?.(r.text); }
+            catch (ve) { lastErr = ve; if (attempt < 1) continue; break; } // one paid retry for a malformed reply, then give up on this provider
             await env.SESSION.put(ck, JSON.stringify(out), { expirationTtl: 6 * 3600 });
             return out;
           } catch (e) {
@@ -140,5 +148,7 @@ export function parseJson<T>(text: string): T {
   const t = text.replace(/```(?:json)?/g, '');
   const s = t.indexOf('{'), e = t.lastIndexOf('}');
   if (s < 0 || e <= s) throw new Error('AI reply contained no JSON object');
-  return JSON.parse(t.slice(s, e + 1)) as T;
+  const body = t.slice(s, e + 1);
+  try { return JSON.parse(body) as T; }
+  catch { return JSON.parse(jsonrepair(body)) as T; } // fixes unescaped quotes, trailing commas, etc.
 }
