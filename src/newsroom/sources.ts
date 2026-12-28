@@ -6,7 +6,7 @@ import { XMLParser } from 'fast-xml-parser';
 export interface SourceRow { id: number; name: string; kind: string; url: string; categories: string | null; trust_level: number; commercial_use: number; license: string; attribution: string | null }
 export interface Item { url: string; title: string; summary: string; published_at: string | null }
 
-const UA = 'DayWrapUSA-NewsBot/1.0 (+https://youtube.com/@daywrapusa)';
+const UA = 'DayWrapUSA-NewsBot/1.0 (+https://daywrapusa.com; news aggregation of public government releases)';
 const ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'", rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', mdash: '—', ndash: '–', hellip: '…' };
 
 /** HTML → plain text, entity-decoded, whitespace-collapsed, length-capped. */
@@ -28,7 +28,8 @@ export async function fetchText(url: string, accept: string, fetcher: typeof fet
   const r = await fetcher(url, { headers: { 'user-agent': UA, accept }, signal: AbortSignal.timeout(timeoutMs), redirect: 'follow' });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const body = await r.text();
-  return body.slice(0, 2_000_000);
+  if (body.length > 8_000_000) throw new Error('Response too large');
+  return body;
 }
 
 export function parseFeed(xml: string): Item[] {
