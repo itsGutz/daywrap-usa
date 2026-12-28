@@ -1,0 +1,41 @@
+name: Newsroom status
+
+# Read-only health check of the live newsroom: settings, recent runs, sources
+# and article counts. Changes nothing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Prepare Cloudflare credentials
+        env:
+          RAW_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RAW_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          T=$(printf '%s' "$RAW_TOKEN" | tr -d '[:space:]'); A=$(printf '%s' "$RAW_ACCOUNT" | tr -d '[:space:]')
+          echo "::add-mask::$T"; { echo "CLOUDFLARE_API_TOKEN=$T"; echo "CLOUDFLARE_ACCOUNT_ID=$A"; } >> "$GITHUB_ENV"
+      - name: Report
+        run: |
+          q() { echo "== $1"; npx wrangler d1 execute daywrap-db --remote --json --command "$2" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const r of JSON.parse(s)[0].results)console.log(JSON.stringify(r))})'; }
+          q "Settings" "SELECT key, CASE WHEN key IN ('ads_txt') THEN '(hidden)' ELSE substr(value,1,300) END AS value, updated_at FROM settings WHERE key NOT IN ('layout')"
+          q "Recent runs" "SELECT id, kind, status, substr(COALESCE(json_extract(payload,'$.note'),''),1,200) AS note, substr(COALESCE(error,''),1,300) AS error, created_at FROM jobs ORDER BY id DESC LIMIT 25"
+          q "Runs per day" "SELECT date(created_at) d, status, COUNT(*) n FROM jobs GROUP BY d, status ORDER BY d DESC LIMIT 20"
+          q "Sources" "SELECT id, name, kind, enabled, last_checked_at, (SELECT COUNT(*) FROM discoveries d WHERE d.source_id=s.id) AS items FROM sources s ORDER BY enabled DESC, id"
+          q "Discoveries by status" "SELECT status, COUNT(*) n, MAX(retrieved_at) latest FROM discoveries GROUP BY status"
+          q "Articles" "SELECT status, risk_level, COUNT(*) n, MAX(created_at) latest FROM articles GROUP BY status, risk_level"
+          q "Latest articles" "SELECT id, status, risk_level, substr(headline,1,90) h, created_at FROM articles ORDER BY id DESC LIMIT 10"
+          q "AI spend" "SELECT date(created_at) d, agent, COUNT(*) calls, ROUND(SUM(cost_usd),3) usd FROM ai_usage GROUP BY d, agent ORDER BY d DESC LIMIT 20"
+          q "Blocked stories (audit)" "SELECT action, substr(COALESCE(detail,''),1,200) detail, created_at FROM audit_log WHERE action LIKE 'story_blocked%' OR action LIKE 'duplicate%' OR action LIKE 'job_failed%' ORDER BY id DESC LIMIT 15"
